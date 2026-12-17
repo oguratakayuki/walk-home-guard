@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 状態 | 採用（2026-12-17） |
-| 関連 | [Issue #7](https://github.com/oguratakayuki/walk-home-guard/issues/7)。後続の #6・#8（特徴量）、#11（ReplaySource）、#14（実機の入力）、#26（BLE） |
+| 関連 | [Issue #7](https://github.com/oguratakayuki/walk-home-guard/issues/7)。後続の #6・#8（特徴量）、#11（ReplaySource）、#14（実機の入力）、#36（BLE の熱画像センサー） |
 
 ## 状況
 
@@ -74,4 +74,4 @@ WAV ＋ CSV（#11）┘
 
 - #6・#8 の特徴量は、`PlaybackSource` で合成データを流してテストできる。
 - 実機の入力（#14）は、マイクと DeviceMotion のイベントを `AudioChunk`・`MotionEvent` に変換するだけでよい。
-- BLE（#26）は、`HeartbeatEvent` が来なくなったことで、接続が途切れたと判断できる。
+- BLE の熱画像センサー（#36）は、`HeartbeatEvent` が来なくなったことで、接続が途切れたと判断できる。
