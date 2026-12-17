@@ -36,6 +36,10 @@ npm run build    # 型チェックとビルド
 | `tests/` | テスト（`node --test`） |
 | `docs/design/` | 設計の判断（ADR） |
 
+## ドキュメント
+
+機能・データの流れ・処理の流れ・ライブラリと選定理由・数理の方針は [docs/](docs/README.md) にまとめています。
+
 ## 設計の判断
 
 - [ADR-001：MVP は Android 向けの PWA で作り、画面オフでの見守りは Capacitor で対応する](docs/design/adr-001-pwa-then-capacitor.md)
