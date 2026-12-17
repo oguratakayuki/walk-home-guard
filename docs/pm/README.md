@@ -90,12 +90,16 @@ flowchart LR
 
 ## Project のビュー
 
-ビューは API で作れないため、GitHub の画面で作ります。
+ビューは、Project の上に並ぶタブです。レイアウトは Table・Board・Roadmap の3種類だけですが、同じレイアウトでもフィルタや並び順を変えたビューを何枚でも作れます。ここでは5枚のビューを使います。
 
-| ビュー | 形 | 設定 |
+ビューは API で作れないため、GitHub の画面で作ります。「+ New view」でレイアウトを選んでから、タブ名の横の ▼ のメニューで設定し、「Save」で保存します。最初からある「View 1」（Table）は、名前を変えて「バックログ」に使います。
+
+| ビュー（タブの名前） | レイアウト | ▼ のメニューとフィルタ欄での設定 |
 |---|---|---|
-| かんばん | Board | 列：Status。フィルタ：`-label:"type: risk" -label:"type: epic"` |
-| バックログ | Table | 並び：Priority → Milestone。グループ：Milestone |
-| ロードマップ | Roadmap | 期間：Iteration。マーカー：Milestone |
-| 課題・リスク | Table | フィルタ：`label:"type: risk"`。表示：Priority・Milestone・Status |
-| スプリント | Board | フィルタ：`iteration:@current`。予実の合計を見るため、見積もり(h)・実績(h) の合計を表示する |
+| バックログ | Table | Group by：Milestone。Sort by：Priority。Fields：Priority・Size・見積もり(h)・実績(h)・Status・Iteration |
+| かんばん | Board | Column by：Status（既定）。フィルタ：`-label:"type: risk" -label:"type: epic"` |
+| スプリント | Board | フィルタ：`iteration:@current`。Field sum：見積もり(h)・実績(h)（列ごとに予実の合計が出る） |
+| 課題・リスク | Table | フィルタ：`label:"type: risk"`。Fields：Priority・Milestone・Status |
+| ロードマップ | Roadmap | Date fields：Iteration。Markers：Milestones |
+
+スプリントとロードマップは、Issue に Iteration を入れるまで空のままです。
