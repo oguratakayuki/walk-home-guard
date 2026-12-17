@@ -1,0 +1,86 @@
+/**
+ * Recording を SensorSource として流す PlaybackSource（src/sensors/PlaybackSource.ts）のテスト。
+ *
+ * [このファイルが担保すること]
+ * - 音・動き・ハートビートが、時刻の順に混ざって流れる（受け取る側が順番を前提にできる）
+ * - 音のサンプルが、欠けも重なりもなく、ちょうど1回ずつ届く（特徴量の計算で窓がずれない前提）
+ * - 動きのサンプルが、すべて元の値のまま届く
+ * - stop() で止まり、start() の Promise が完了する（画面で「停止」を押したときの動き）
+ * - speed を指定すると、その速さに合わせて待つ（等倍・高速の再生）
+ *
+ * RSpec でいえば、SensorSource という「共通の振る舞い」（shared_examples）の最初の実装を確かめるもの。
+ */
+import assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
+import { PlaybackSource } from '../src/sensors/PlaybackSource.ts'
+import type { SensorEvent } from '../src/sensors/SensorSource.ts'
+import { synthesize } from '../src/sensors/synthetic.ts'
+
+// 2.5秒・音 8kHz（20,000 サンプル）・動き 60Hz（150件）
+const recording = synthesize([{ durationSec: 2.5, gait: 'walk', sound: 'street' }], { sampleRate: 8000 })
+
+/** speed = Infinity で最後まで流し、届いたイベントを配列で返す */
+async function playAll(options = {}): Promise<SensorEvent[]> {
+  const events: SensorEvent[] = []
+  await new PlaybackSource('test', recording, { speed: Infinity, ...options }).start((e) => events.push(e))
+  return events
+}
+
+describe('PlaybackSource：流れる内容', () => {
+  it('イベントの時刻は、前のイベントより前に戻らない', async () => {
+    const events = await playAll()
+    for (let i = 1; i < events.length; i++) assert.ok(events[i].t >= events[i - 1].t)
+  })
+
+  it('音のかたまりをつなぐと、元の音と完全に一致する（最後のかたまりだけ短い）', async () => {
+    const chunks = (await playAll({ chunkSize: 1024 })).flatMap((e) => (e.kind === 'audio' ? [e] : []))
+    // 20,000 = 1024 × 19 + 544
+    assert.equal(chunks.length, 20)
+    assert.equal(chunks.at(-1)?.samples.length, 544)
+
+    const joined = new Float32Array(recording.audio.length)
+    for (const chunk of chunks) joined.set(chunk.samples, Math.round(chunk.t * chunk.sampleRate))
+    assert.deepEqual(joined, recording.audio)
+  })
+
+  it('動きのサンプルは、すべて元の値のまま届く', async () => {
+    // `e.kind === 'motion'` で絞り込んだあとは、TypeScript が e を MotionEvent として扱う
+    const motion = (await playAll()).flatMap((e) => (e.kind === 'motion' ? [e] : []))
+    assert.equal(motion.length, recording.motion.length)
+    motion.forEach(({ t, accel, rotationRate }, i) => {
+      assert.deepEqual({ t, accel, rotationRate }, recording.motion[i])
+    })
+  })
+
+  it('ハートビートは 0秒から指定の間隔で、長さを超えない範囲で届く', async () => {
+    const beats = (await playAll({ heartbeatIntervalSec: 1 })).filter((e) => e.kind === 'heartbeat')
+    assert.deepEqual(
+      beats.map((e) => e.t),
+      [0, 1, 2],
+    )
+  })
+})
+
+describe('PlaybackSource：止める・速さ', () => {
+  it('stop() を呼ぶと、それ以降のイベントは届かず、start() が完了する', async () => {
+    const source = new PlaybackSource('test', recording, { speed: 1 })
+    const events: SensorEvent[] = []
+    // 等倍だと最後まで 2.5秒かかる。最初のイベントで止めれば、すぐに終わるはず
+    const started = Date.now()
+    await source.start((e) => {
+      events.push(e)
+      source.stop()
+    })
+    assert.equal(events.length, 1)
+    assert.ok(Date.now() - started < 500)
+  })
+
+  it('speed = 25 なら、2.5秒の録音を約 0.1秒かけて流す', async () => {
+    const started = Date.now()
+    await new PlaybackSource('test', recording, { speed: 25 }).start(() => {})
+    const elapsed = Date.now() - started
+    // タイマーの誤差があるので、下限だけを厳しく見る（速すぎる＝待っていない、を見つけたい）
+    assert.ok(elapsed >= 90, `${elapsed}ms`)
+    assert.ok(elapsed < 1000, `${elapsed}ms`)
+  })
+})

@@ -32,6 +32,7 @@ npm run build    # 型チェックとビルド
 | パス | 内容 |
 |---|---|
 | `src/core/` | 信号処理・統計・警戒レベルの判定。ブラウザにも React にも依存しない純粋な計算（[決まり](src/core/README.md)） |
+| `src/sensors/` | 入力（SensorSource）。合成データ・再生、将来はマイク・加速度センサー・BLE |
 | `src/ui/` | 画面（React） |
 | `tests/` | テスト（`node --test`） |
 | `docs/design/` | 設計の判断（ADR） |
@@ -47,3 +48,4 @@ npm run build    # 型チェックとビルド
 ## 設計の判断
 
 - [ADR-001：MVP は Android 向けの PWA で作り、画面オフでの見守りは Capacitor で対応する](docs/design/adr-001-pwa-then-capacitor.md)
+- [ADR-002：入力の形（SensorSource）と、録った・合成したデータの再生](docs/design/adr-002-sensor-source.md)
