@@ -1,0 +1,31 @@
+# push と PR のたびに、lint・テスト・型チェックとビルドを実行する。
+# 公開リポジトリなので、GitHub が用意する標準のランナーは無料で使える。
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# 同じブランチで新しく push されたら、古い実行は取り消す（待ち時間と無駄を減らす）
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: 依存関係のインストール（package-lock.json のとおり）
+        run: npm ci
+      - name: oxlint
+        run: npm run lint
+      - name: テスト（node:test）
+        run: npm test
+      - name: 型チェックとビルド
+        run: npm run build

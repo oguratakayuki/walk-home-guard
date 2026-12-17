@@ -1,0 +1,33 @@
+/* 画面全体の基本の見た目。夜道で使うので、まぶしくない暗い配色にする */
+
+:root {
+  font-family: system-ui, 'Noto Sans JP', sans-serif;
+  color: #e8edf3;
+  background: #0f1b2b;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  margin: 0;
+}
+
+.app {
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 24px 16px;
+}
+
+.lead {
+  font-size: 1.2rem;
+}
+
+.note {
+  color: #9fb0c3;
+  font-size: 0.9rem;
+}
