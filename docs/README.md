@@ -10,6 +10,7 @@
 | [04-libraries.md](04-libraries.md) | 使っているライブラリと選んだ理由。あえて使わないもの |
 | [05-math.md](05-math.md) | 数理・信号処理の方針（FFT・特徴量・マハラノビス距離・誤検知対策） |
 | [design/](design/) | 設計の判断の記録（ADR） |
+| [pm/](pm/README.md) | プロジェクトの進め方（役割・Issue の種類・Project の項目・スプリントと振り返り） |
 
 ## 表記の決まり
 

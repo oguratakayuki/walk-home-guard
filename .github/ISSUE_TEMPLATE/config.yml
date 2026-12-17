@@ -1,0 +1,2 @@
+# テンプレートを選ばずに空の Issue を作る操作を消す（どの Issue も同じ形で書くため）
+blank_issues_enabled: false

@@ -40,6 +40,10 @@ npm run build    # 型チェックとビルド
 
 機能・データの流れ・処理の流れ・ライブラリと選定理由・数理の方針は [docs/](docs/README.md) にまとめています。
 
+## 進め方
+
+タスク・優先度・リスクは [GitHub Project](https://github.com/users/oguratakayuki/projects/2) で管理しています。運用のルールは [docs/pm/](docs/pm/README.md) にあります。
+
 ## 設計の判断
 
 - [ADR-001：MVP は Android 向けの PWA で作り、画面オフでの見守りは Capacitor で対応する](docs/design/adr-001-pwa-then-capacitor.md)

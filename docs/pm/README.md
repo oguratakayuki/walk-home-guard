@@ -1,0 +1,101 @@
+# プロジェクトの進め方
+
+このリポジトリは、1人の開発でも **PM / PL として計画・優先度・リスク・振り返りを回す** ことを試しています。判断の記録は GitHub の Issue・Project・この docs/pm/ に残します。
+
+- Project（ボード）：https://github.com/users/oguratakayuki/projects/2
+
+## 役割
+
+| 役割 | 担当 | やること |
+|---|---|---|
+| PM / PL | 作っている本人 | 優先度とスコープを決める。マイルストーンの期限を決める。見積もりを承認する。PR を受け入れるか判断する。リスクへの対応を決める |
+| 開発メンバー | Claude Code（AI） | Issue の分解案と見積もりを出す。実装する。PR で予実と課題を報告する。新しい課題・リスクを Issue にする |
+
+AI の提案を PM が承認する、という流れも記録に残します。誰が何を決めたかを、後から追えるようにするためです。
+
+## Issue の種類
+
+テンプレート（`.github/ISSUE_TEMPLATE/`）から選んで作ります。種類はラベル `type: *` で区別します。
+
+| 種類 | 使いどころ |
+|---|---|
+| Epic | マイルストーンに対応する大きなまとまり。子の Task を sub-issue として持つ（WBS） |
+| Task | 1つの PR で終わる作業 |
+| Spike | 調査・検証。タイムボックスを決め、超えそうなら PM が続けるか判断する |
+| Risk | 課題・リスク。期限までに対策が効いたかを「状況の記録」に書く |
+| Bug | 不具合 |
+
+領域はラベル `area: *`（dsp・stats・detection・sensors・ui・actions・docs・pm・infra）で表します。
+
+## Project の項目
+
+| 項目 | 値 | 決める人 |
+|---|---|---|
+| Status | Backlog → Ready → In Progress → In Review → Done | 下の「流れ」を参照 |
+| Priority | P0：そのマイルストーンに必須／P1：あると良い／P2：後で | PM |
+| Size | XS（〜1h）／S（2〜3h）／M（4〜6h）／L（8h〜） | 開発が案を出し、PM が承認 |
+| 見積もり(h) | 着手前の予定時間 | 開発が案を出し、PM が承認 |
+| 実績(h) | 実際にかかった時間 | 開発が PR で報告 |
+| Iteration | 1週間のスプリント（月曜始まり） | PM（スプリント計画） |
+| Milestone | M1〜M4、Phase 2 | PM |
+
+L を超えそうな Task は、着手前に分けます。
+
+## 流れ
+
+```mermaid
+flowchart LR
+    B[Backlog] -- "PM が優先度と見積もりを承認" --> R[Ready]
+    R -- "スプリント計画で選ぶ" --> P[In Progress]
+    P -- "PR を出す" --> V[In Review]
+    V -- "PM の OK → 手元で fast-forward マージ" --> D[Done]
+```
+
+1. **Backlog → Ready**：開発が Size と見積もり(h) の案を出し、PM が承認したら Ready にする。
+2. **スプリント計画**（月曜）：Ready から今週やるものを選んで Iteration に入れる。選んだ理由と、今週の目標を振り返りのファイルの冒頭に書く。
+3. **In Progress → In Review**：ブランチで作業し、PR（`Closes #n`）を出す。PR には実績の時間と、見積もりとの差の理由、見つかった課題を書く。
+4. **In Review → Done**：PM が確認して OK を出したら、手元で fast-forward でマージする。実績(h) を Project に入れる。
+
+## 完了の定義（Definition of Done）
+
+- Issue の「完了の条件」がすべて満たされている
+- CI（lint・テスト・型チェックとビルド）が通っている
+- 関係する docs/ の 🔜 を ✅ にし、実装に合わせている。設計の判断があれば ADR に残している
+- 実績(h) を記録している
+
+## 振り返り（金曜〜日曜）
+
+`docs/pm/retro/YYYY-Www.md`（例：`2026-W52.md`）に書きます。
+
+```markdown
+# Sprint n（YYYY-MM-DD〜）
+
+## 目標
+## 結果（終わった Issue・終わらなかった Issue）
+## 予実（見積もりの合計 / 実績の合計、差が大きかった Issue と理由）
+## KPT
+- Keep：
+- Problem：
+- Try：
+## リスクの状況
+```
+
+## 判断の記録の置き場所
+
+| 判断 | 置き場所 |
+|---|---|
+| 技術の判断（構成・手法・ライブラリ） | docs/design/ の ADR |
+| 優先度・スコープ・期限 | 該当 Issue のコメント |
+| スプリントの目標と振り返り | docs/pm/retro/ |
+
+## Project のビュー
+
+ビューは API で作れないため、GitHub の画面で作ります。
+
+| ビュー | 形 | 設定 |
+|---|---|---|
+| かんばん | Board | 列：Status。フィルタ：`-label:"type: risk" -label:"type: epic"` |
+| バックログ | Table | 並び：Priority → Milestone。グループ：Milestone |
+| ロードマップ | Roadmap | 期間：Iteration。マーカー：Milestone |
+| 課題・リスク | Table | フィルタ：`label:"type: risk"`。表示：Priority・Milestone・Status |
+| スプリント | Board | フィルタ：`iteration:@current`。予実の合計を見るため、見積もり(h)・実績(h) の合計を表示する |
