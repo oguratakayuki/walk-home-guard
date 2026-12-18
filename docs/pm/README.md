@@ -95,6 +95,7 @@ flowchart LR
 | 技術の判断（構成・手法・ライブラリ） | docs/design/ の ADR |
 | 優先度・スコープ・期限 | 該当 Issue のコメント |
 | スプリントの目標と振り返り | docs/pm/retro/ |
+| 進め方の Spike の結果（例：ローカル LLM に任せられるか） | docs/pm/spike-<Issue番号>-<名前>.md |
 
 ## Project のビュー
 
