@@ -80,7 +80,7 @@ stateDiagram-v2
 flowchart LR
     I[Issue] --> BR[ブランチ] --> C[コミット] --> PR[PR<br/>Closes #n] --> CI
     subgraph CI["CI（GitHub Actions）"]
-        L[oxlint] --> T[node --test] --> B[tsc -b ＋ vite build]
+        L[oxlint] --> TU[単体テスト] --> TI[結合テスト] --> B[tsc -b ＋ vite build]
     end
     CI --> R[レビュー・OK] --> M[手元で fast-forward マージ]
 ```
@@ -88,5 +88,20 @@ flowchart LR
 | 手順 | コマンド | 確かめること |
 |---|---|---|
 | lint | `npm run lint` | React のフックの使い方の誤りなど |
-| テスト | `npm test` | 計算が正しいこと、`src/core/` がブラウザに依存していないこと（`tests/architecture.test.ts`） |
+| 単体テスト | `npm run test:unit` | 部品の仕様：個々のモジュールが、答えの分かっている入力で正しく振る舞うこと（`tests/unit/`）。`src/core/` がブラウザに依存していないこと（`tests/architecture.test.ts`） |
+| 結合テスト | `npm run test:integration` | 機能の仕様：合成シナリオを実機と同じ経路で流し、[機能一覧](01-features.md)の機能が実現できていること（`tests/integration/`） |
 | 型チェックとビルド | `npm run build` | 型の誤りがないこと、本番用のファイルが作れること |
+
+`npm test` は単体と結合の両方を流します。
+
+### 単体テストと結合テストの分け方
+
+| | 単体テスト（`tests/unit/`） | 結合テスト（`tests/integration/`） |
+|---|---|---|
+| 問い | この部品は、どう振る舞うべきか | 利用者から見て、この機能は実現できているか |
+| 入力 | 答えが分かっている人工的な値（正弦波・無音・乱数） | 合成シナリオ（普通に歩く → 叫び声 など） |
+| 通り道 | 部品を直接呼ぶ | 実機と同じ経路（PlaybackSource → 特徴量 → …）で流す |
+| 名前の例 | 「1000Hz の正弦波なら、重心は 1000Hz」 | 「機能4：音の特徴量 — クラクションを叫び声と区別する」 |
+| RSpec でいえば | model spec | feature spec |
+
+結合テストのファイルを上から読むと、その機能で何を実現したいかがわかり、失敗したときは単体テストで、どの部品が原因かを絞り込めます。

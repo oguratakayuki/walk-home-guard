@@ -13,4 +13,8 @@
 
 - `src/core/` は純粋な TypeScript。ブラウザの API・React・core の外のファイルに依存しない。`tests/architecture.test.ts` が確かめる。
 - テストは `node --test`（Node 24 の型の除去で .ts をそのまま動かす）。import には拡張子 `.ts` を付ける。
-- 確認は `npm run lint && npm test && npm run build`。CI も同じ内容。
+- テストは2つに分ける（2026-12-18 に PM が決定、#44）。
+  - `tests/unit/`：部品の仕様。1つのモジュールを直接呼び、答えが分かっている入力（正弦波・無音など）で振る舞いを確かめる。ファイル名はモジュール名（`fft.test.ts`）。
+  - `tests/integration/`：機能の仕様。合成シナリオを実機と同じ経路（PlaybackSource → …）で流し、docs/01-features.md の機能が実現できているかを確かめる。describe は「機能4：音の特徴量 — …」のように機能番号から始める。
+  - `tests/architecture.test.ts`：設計の決まり（単体と一緒に流す）。
+- 確認は `npm run lint && npm test && npm run build`（`npm run test:unit`・`npm run test:integration` で片方だけ流せる）。CI も同じ内容。

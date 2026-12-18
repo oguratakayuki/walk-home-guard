@@ -12,9 +12,9 @@
  */
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { PlaybackSource } from '../src/sensors/PlaybackSource.ts'
-import type { SensorEvent } from '../src/sensors/SensorSource.ts'
-import { synthesize } from '../src/sensors/synthetic.ts'
+import { PlaybackSource } from '../../src/sensors/PlaybackSource.ts'
+import type { SensorEvent } from '../../src/sensors/SensorSource.ts'
+import { synthesize } from '../../src/sensors/synthetic.ts'
 
 // 2.5秒・音 8kHz（20,000 サンプル）・動き 60Hz（150件）
 const recording = synthesize([{ durationSec: 2.5, gait: 'walk', sound: 'street' }], { sampleRate: 8000 })

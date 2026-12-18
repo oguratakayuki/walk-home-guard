@@ -8,7 +8,7 @@
  */
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { createGaussian, createRng } from '../src/core/random.ts'
+import { createGaussian, createRng } from '../../src/core/random.ts'
 
 /** 関数を n 回呼んだ結果の配列。Ruby の Array.new(n) { f.call } */
 const take = (f: () => number, n: number) => Array.from({ length: n }, f)

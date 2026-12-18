@@ -15,8 +15,8 @@
  */
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { fft, hannWindow, magnitudeSpectrum } from '../src/core/fft.ts'
-import { createGaussian, createRng } from '../src/core/random.ts'
+import { fft, hannWindow, magnitudeSpectrum } from '../../src/core/fft.ts'
+import { createGaussian, createRng } from '../../src/core/random.ts'
 
 /** 定義どおりの DFT：X[k] = Σ x[n]·e^(−2πi·kn/N)。N² 回の計算をするので遅いが、間違えようがない */
 function naiveDft(re: Float64Array, im: Float64Array): { re: Float64Array; im: Float64Array } {

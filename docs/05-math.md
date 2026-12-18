@@ -37,7 +37,7 @@ $P_k$ は 0.5秒分の窓のエネルギー（振幅の2乗）の合計、$f_k =
 
 ### テストでの確かめ
 
-[`tests/fft.test.ts`](../tests/fft.test.ts)・[`tests/audioFeatures.test.ts`](../tests/audioFeatures.test.ts)
+単体：[`tests/unit/fft.test.ts`](../tests/unit/fft.test.ts)・[`tests/unit/audioFeatures.test.ts`](../tests/unit/audioFeatures.test.ts)。結合：[`tests/integration/audio-features.test.ts`](../tests/integration/audio-features.test.ts)（下の合成データの表）
 
 | 入力 | 結果 |
 |---|---|

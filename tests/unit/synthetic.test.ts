@@ -12,8 +12,8 @@
  */
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import type { MotionSample } from '../src/core/signals.ts'
-import { type Segment, synthesize, synthesizeScenario } from '../src/sensors/synthetic.ts'
+import type { MotionSample } from '../../src/core/signals.ts'
+import { type Segment, synthesize, synthesizeScenario } from '../../src/sensors/synthetic.ts'
 
 // テストを速くするため、音は 8kHz にする（叫び声の倍音は最大 4.5kHz なので、8kHz だと一部が表せない。
 // 高い音の割合を見るテストだけは 48kHz で作る）

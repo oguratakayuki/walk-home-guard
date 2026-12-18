@@ -25,7 +25,10 @@ jobs:
         run: npm ci
       - name: oxlint
         run: npm run lint
-      - name: テスト（node:test）
-        run: npm test
+      # 単体（部品の仕様と設計の決まり）と結合（機能の仕様）を分け、どちらで落ちたかを一目でわかるようにする
+      - name: 単体テスト（部品の仕様）
+        run: npm run test:unit
+      - name: 結合テスト（機能の仕様）
+        run: npm run test:integration
       - name: 型チェックとビルド
         run: npm run build
