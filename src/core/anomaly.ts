@@ -1,0 +1,94 @@
+/**
+ * 異常スコア。0.5秒ごとの特徴ベクトルが、「普段の状態」からどれだけ外れているかを1つの数値にする。
+ *
+ * 流れ：
+ * 1. 最初の 60秒（キャリブレーション）は、普段の状態として平均と共分散を覚えるだけ
+ * 2. そのあとは、マハラノビス距離の2乗 d² を求め、χ² 分布の上側確率（普段ならどれくらい珍しいか）を出す
+ * 3. d² が閾値より低い（普段どおり）ときだけ、普段の状態を少しずつ更新する。
+ *    高い間は更新を止める（異常な状態を「普段」として覚えてしまわないように）
+ *
+ * 式と、パラメータを選んだ理由は docs/05-math.md の 3。
+ */
+import { chiSquareQuantile, chiSquareSurvival, mahalanobisSquared, RunningStats, shrinkCovariance, zScores } from './stats.ts'
+
+export interface AnomalyOptions {
+  /** キャリブレーションの長さ（秒）。既定 60 */
+  calibrationSec?: number
+  /**
+   * 「普段ならめったに出ない」とみなす下側確率。既定 0.999（普段なら 0.1% しか出ない値）。
+   * この p 点を超えている間は、普段の状態を更新しない
+   */
+  thresholdP?: number
+  /** 相関を縮める割合（shrinkage）。既定 0.05 */
+  shrinkage?: number
+  /** 特徴量ごとの分散の下限。ずっと同じ値の特徴量で、分散が 0 になって割り算が壊れるのを防ぐ */
+  varianceFloor: ArrayLike<number>
+  /**
+   * 普段の状態を覚える件数の上限。既定 600（0.5秒ごとなら 5分）。
+   * これを超えると古い値を少しずつ忘れ、歩く場所や時間で「普段」が変わっても追いつく
+   */
+  maxCount?: number
+}
+
+export interface AnomalyResult {
+  /** 特徴ベクトルの時刻（秒） */
+  t: number
+  /** キャリブレーション中か。中なら d² は 0、上側確率は 1 */
+  calibrating: boolean
+  /** マハラノビス距離の2乗 */
+  d2: number
+  /** 普段の状態なら、これ以上の d² が出る確率（χ² 分布の上側確率）。小さいほど珍しい */
+  pValue: number
+  /** 閾値（χ² 分布の thresholdP 点） */
+  threshold: number
+  /** 特徴量ごとの z スコア（相関を考えない比較用。どの特徴量がずれたかを見るのにも使う） */
+  z: number[]
+  /** この値で、普段の状態を更新したか（閾値を超えている間は false） */
+  baselineUpdated: boolean
+}
+
+export class AnomalyScorer {
+  private readonly dimension: number
+  private readonly calibrationSec: number
+  private readonly shrinkage: number
+  private readonly varianceFloor: number[]
+  private readonly threshold: number
+  private readonly baseline: RunningStats
+  private startT: number | null = null
+
+  constructor(dimension: number, options: AnomalyOptions) {
+    if (options.varianceFloor.length !== dimension) throw new Error(`分散の下限の数（${options.varianceFloor.length}）が特徴量の数（${dimension}）と違う`)
+    this.dimension = dimension
+    this.calibrationSec = options.calibrationSec ?? 60
+    this.shrinkage = options.shrinkage ?? 0.05
+    this.varianceFloor = Array.from(options.varianceFloor)
+    // 自由度は特徴量の数。特徴量が正規分布に近ければ、d² は自由度 k の χ² 分布に従う
+    this.threshold = chiSquareQuantile(options.thresholdP ?? 0.999, dimension)
+    this.baseline = new RunningStats(dimension, { maxCount: options.maxCount ?? 600 })
+  }
+
+  /** 時刻 t の特徴ベクトル x を渡し、異常スコアを返す */
+  push(t: number, x: ArrayLike<number>): AnomalyResult {
+    this.startT ??= t
+    if (t - this.startT < this.calibrationSec) {
+      this.baseline.push(x)
+      return { t, calibrating: true, d2: 0, pValue: 1, threshold: this.threshold, z: new Array(this.dimension).fill(0), baselineUpdated: true }
+    }
+
+    const mean = this.baseline.mean()
+    const cov = shrinkCovariance(this.baseline.covariance(), this.shrinkage, this.varianceFloor)
+    const d2 = mahalanobisSquared(x, mean, cov)
+    // 閾値を超えている間は更新しない（ベースラインを汚さない）
+    const baselineUpdated = d2 <= this.threshold
+    if (baselineUpdated) this.baseline.push(x)
+    return {
+      t,
+      calibrating: false,
+      d2,
+      pValue: chiSquareSurvival(d2, this.dimension),
+      threshold: this.threshold,
+      z: zScores(x, mean, cov),
+      baselineUpdated,
+    }
+  }
+}

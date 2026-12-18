@@ -1,0 +1,113 @@
+/**
+ * 異常スコア（src/core/anomaly.ts）のテスト。
+ *
+ * [このファイルが担保すること]
+ * - 最初の 60秒（キャリブレーション）は、普段の状態を覚えるだけで、スコアを出さない（0）
+ * - 特徴量が正規分布に従うなら、d² が「99% 点」を超える割合は約 1% になる
+ *   （閾値を「普段なら 1% しか出ない値」と確率で説明できる。Issue #9 の完了の条件）
+ * - 外れた値が続いても、その間は普段の状態を更新しない（異常を「普段」として覚えない）
+ * - z スコアで、どの特徴量がずれたかが分かる
+ *
+ * 単体テスト：正規乱数のように答えの分かっている入力で、部品の振る舞いを確かめる。
+ * 「普通に歩く」「走り出す＋叫び声」で異常スコアがどう動くかは、結合テスト
+ * tests/integration/anomaly-score.test.ts で確かめる。
+ */
+import assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
+import { AnomalyScorer } from '../../src/core/anomaly.ts'
+import { createGaussian, createRng } from '../../src/core/random.ts'
+import { chiSquareQuantile } from '../../src/core/stats.ts'
+
+/**
+ * 相関のある4次元の正規乱数。x0 と x1 は相関 0.8、x2 は x0 と少し相関、x3 は独立。
+ * 単位もばらばらにする（x2 は 100 倍、x3 は 0.01 倍）。マハラノビス距離は単位によらないことも確かめるため
+ */
+function createSampler(seed: number): () => number[] {
+  const gaussian = createGaussian(createRng(seed))
+  return () => {
+    const a = gaussian()
+    const b = gaussian()
+    const c = gaussian()
+    return [a, 0.8 * a + 0.6 * b, 100 * (0.3 * a + Math.sqrt(1 - 0.09) * c), 0.01 * gaussian()]
+  }
+}
+
+const FLOOR = [1e-6, 1e-6, 1e-2, 1e-10]
+
+describe('AnomalyScorer：キャリブレーション', () => {
+  it('最初の 60秒は、普段の状態を覚えるだけ（d² は 0、上側確率は 1）。60秒からスコアを出す', () => {
+    const sample = createSampler(1)
+    const scorer = new AnomalyScorer(4, { varianceFloor: FLOOR })
+    const results = Array.from({ length: 200 }, (_, i) => scorer.push(i * 0.5, sample()))
+    for (const r of results.filter((r) => r.t < 60)) {
+      assert.equal(r.calibrating, true)
+      assert.equal(r.d2, 0)
+      assert.equal(r.pValue, 1)
+    }
+    assert.ok(results.filter((r) => r.t >= 60).every((r) => !r.calibrating))
+  })
+
+  it('特徴量の数と、分散の下限の数が違えば Error', () => {
+    assert.throws(() => new AnomalyScorer(4, { varianceFloor: [1, 1] }))
+  })
+})
+
+describe('AnomalyScorer：d² は χ² 分布に従う', () => {
+  it('正規乱数なら、99% 点を超える割合は約 1%（0.7〜1.4%）、99.9% 点は約 0.1%（0.03〜0.2%）', () => {
+    // 普段の状態を十分に覚えるため、キャリブレーションを長く（1000件）とる。
+    // shrinkage は 0 にする（相関を縮めると、d² の分布が χ² からずれる。docs/05-math.md の 3）
+    const sample = createSampler(2)
+    const scorer = new AnomalyScorer(4, { varianceFloor: FLOOR, calibrationSec: 500, shrinkage: 0, thresholdP: 0.99, maxCount: Infinity })
+    for (let i = 0; i < 1000; i++) scorer.push(i * 0.5, sample())
+
+    const n = 20000
+    const d2 = Array.from({ length: n }, (_, i) => scorer.push(500 + i * 0.5, sample()).d2)
+    const over99 = d2.filter((v) => v > chiSquareQuantile(0.99, 4)).length / n
+    const over999 = d2.filter((v) => v > chiSquareQuantile(0.999, 4)).length / n
+    assert.ok(over99 > 0.007 && over99 < 0.014, `99% 点を超えた割合 ${over99}`)
+    assert.ok(over999 > 0.0003 && over999 < 0.002, `99.9% 点を超えた割合 ${over999}`)
+  })
+})
+
+describe('AnomalyScorer：ベースラインを汚さない', () => {
+  it('外れた値が続いても、その間は普段の状態を更新せず、スコアは高いまま', () => {
+    const sample = createSampler(3)
+    const scorer = new AnomalyScorer(4, { varianceFloor: FLOOR })
+    for (let i = 0; i < 120; i++) scorer.push(i * 0.5, sample())
+
+    // x0 だけ +6（標準偏差の 6倍）ずれた状態が 50秒続く
+    const shifted = Array.from({ length: 100 }, (_, i) => {
+      const x = sample()
+      x[0] += 6
+      return scorer.push(60 + i * 0.5, x)
+    })
+    for (const r of shifted) {
+      assert.ok(r.d2 > r.threshold, `${r.t}: ${r.d2}`)
+      assert.equal(r.baselineUpdated, false)
+    }
+    // 最後まで、スコアは最初と同じくらい高い（覚えてしまうと下がっていく）
+    assert.ok(shifted.at(-1)!.d2 > 0.5 * shifted[0].d2, `${shifted[0].d2} → ${shifted.at(-1)!.d2}`)
+  })
+
+  it('普段どおりの値なら、更新を続ける', () => {
+    const sample = createSampler(4)
+    const scorer = new AnomalyScorer(4, { varianceFloor: FLOOR })
+    const results = Array.from({ length: 400 }, (_, i) => scorer.push(i * 0.5, sample())).filter((r) => !r.calibrating)
+    const updatedRatio = results.filter((r) => r.baselineUpdated).length / results.length
+    assert.ok(updatedRatio > 0.98, `${updatedRatio}`)
+  })
+})
+
+describe('AnomalyScorer：どの特徴量がずれたか', () => {
+  it('x3（単位が 0.01 倍の特徴量）だけをずらすと、z スコアは x3 が最も大きい', () => {
+    const sample = createSampler(5)
+    const scorer = new AnomalyScorer(4, { varianceFloor: FLOOR })
+    for (let i = 0; i < 120; i++) scorer.push(i * 0.5, sample())
+    const x = sample()
+    x[3] += 0.05 // 標準偏差 0.01 の 5倍
+    const r = scorer.push(60, x)
+    const largest = r.z.map(Math.abs).indexOf(Math.max(...r.z.map(Math.abs)))
+    assert.equal(largest, 3, JSON.stringify(r.z))
+    assert.ok(r.d2 > r.threshold, `${r.d2}`)
+  })
+})
