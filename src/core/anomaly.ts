@@ -21,6 +21,11 @@ export interface AnomalyOptions {
   thresholdP?: number
   /** 相関を縮める割合（shrinkage）。既定 0.05 */
   shrinkage?: number
+  /**
+   * 特徴量のまとまり（例：音・動き）。まとまりごとにも d² を出す（警戒レベルで「音と動きの両方」を見るため）。
+   * 既定はなし
+   */
+  groups?: readonly FeatureGroup[]
   /** 特徴量ごとの分散の下限。ずっと同じ値の特徴量で、分散が 0 になって割り算が壊れるのを防ぐ */
   varianceFloor: ArrayLike<number>
   /**
@@ -28,6 +33,20 @@ export interface AnomalyOptions {
    * これを超えると古い値を少しずつ忘れ、歩く場所や時間で「普段」が変わっても追いつく
    */
   maxCount?: number
+}
+
+export interface FeatureGroup {
+  name: string
+  /** 特徴ベクトルの中の位置 */
+  indices: readonly number[]
+}
+
+export interface GroupScore {
+  name: string
+  /** このまとまりの特徴量だけで求めたマハラノビス距離の2乗 */
+  d2: number
+  /** このまとまりの閾値（自由度 = まとまりの特徴量の数の χ² 分布の thresholdP 点） */
+  threshold: number
 }
 
 export interface AnomalyResult {
@@ -45,6 +64,8 @@ export interface AnomalyResult {
   z: number[]
   /** この値で、普段の状態を更新したか（閾値を超えている間は false） */
   baselineUpdated: boolean
+  /** まとまりごとの d²（options.groups の順）。キャリブレーション中は d² が 0 */
+  groups: GroupScore[]
 }
 
 export class AnomalyScorer {
@@ -54,6 +75,8 @@ export class AnomalyScorer {
   private readonly varianceFloor: number[]
   private readonly threshold: number
   private readonly baseline: RunningStats
+  private readonly groups: readonly FeatureGroup[]
+  private readonly groupThresholds: number[]
   private startT: number | null = null
 
   constructor(dimension: number, options: AnomalyOptions) {
@@ -63,7 +86,10 @@ export class AnomalyScorer {
     this.shrinkage = options.shrinkage ?? 0.05
     this.varianceFloor = Array.from(options.varianceFloor)
     // 自由度は特徴量の数。特徴量が正規分布に近ければ、d² は自由度 k の χ² 分布に従う
-    this.threshold = chiSquareQuantile(options.thresholdP ?? 0.999, dimension)
+    const thresholdP = options.thresholdP ?? 0.999
+    this.threshold = chiSquareQuantile(thresholdP, dimension)
+    this.groups = options.groups ?? []
+    this.groupThresholds = this.groups.map((g) => chiSquareQuantile(thresholdP, g.indices.length))
     this.baseline = new RunningStats(dimension, { maxCount: options.maxCount ?? 600 })
   }
 
@@ -72,7 +98,16 @@ export class AnomalyScorer {
     this.startT ??= t
     if (t - this.startT < this.calibrationSec) {
       this.baseline.push(x)
-      return { t, calibrating: true, d2: 0, pValue: 1, threshold: this.threshold, z: new Array(this.dimension).fill(0), baselineUpdated: true }
+      return {
+        t,
+        calibrating: true,
+        d2: 0,
+        pValue: 1,
+        threshold: this.threshold,
+        z: new Array(this.dimension).fill(0),
+        baselineUpdated: true,
+        groups: this.groups.map((g, i) => ({ name: g.name, d2: 0, threshold: this.groupThresholds[i] })),
+      }
     }
 
     const mean = this.baseline.mean()
@@ -89,6 +124,22 @@ export class AnomalyScorer {
       threshold: this.threshold,
       z: zScores(x, mean, cov),
       baselineUpdated,
+      // まとまりごとの d²：平均と共分散から、そのまとまりの行・列だけを取り出して求める。
+      // 「音だけを見たら珍しいか」を、動きのばらつきに引っ張られずに測れる
+      groups: this.groups.map((g, i) => ({
+        name: g.name,
+        d2: mahalanobisSquared(
+          pick(x, g.indices),
+          pick(mean, g.indices),
+          g.indices.map((r) => pick(cov[r], g.indices)),
+        ),
+        threshold: this.groupThresholds[i],
+      })),
     }
   }
+}
+
+/** 配列から、indices の位置の値だけを取り出す。Ruby の values_at */
+function pick(values: ArrayLike<number>, indices: readonly number[]): number[] {
+  return indices.map((i) => values[i])
 }

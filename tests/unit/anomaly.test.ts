@@ -111,3 +111,24 @@ describe('AnomalyScorer：どの特徴量がずれたか', () => {
     assert.ok(r.d2 > r.threshold, `${r.d2}`)
   })
 })
+
+describe('AnomalyScorer：まとまり（音・動き）ごとの d²', () => {
+  it('x3 だけをずらすと、x3 を含むまとまりだけが閾値を超える。もう一方は普段どおり', () => {
+    // 警戒レベルで「音と動きの両方が変わったか」を見るための値。片方の変化が、もう片方に漏れないことを確かめる
+    const sample = createSampler(6)
+    const groups = [
+      { name: 'first', indices: [0, 1, 2] },
+      { name: 'last', indices: [3] },
+    ]
+    const scorer = new AnomalyScorer(4, { varianceFloor: FLOOR, groups })
+    for (let i = 0; i < 120; i++) scorer.push(i * 0.5, sample())
+    const x = sample()
+    x[3] += 0.08 // 標準偏差 0.01 の 8倍
+    const [first, last] = scorer.push(60, x).groups
+    assert.equal(last.name, 'last')
+    assert.ok(last.d2 > last.threshold, `last: ${last.d2} / ${last.threshold}`)
+    assert.ok(first.d2 < first.threshold, `first: ${first.d2} / ${first.threshold}`)
+    // 閾値は、まとまりの特徴量の数を自由度とする χ² 分布の 99.9% 点
+    assert.ok(Math.abs(first.threshold - chiSquareQuantile(0.999, 3)) < 1e-9)
+  })
+})

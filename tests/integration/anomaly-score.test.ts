@@ -18,61 +18,7 @@
  */
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { type AnomalyResult, AnomalyScorer } from '../../src/core/anomaly.ts'
-import { type AudioFeatures, AudioFeatureExtractor } from '../../src/core/audioFeatures.ts'
-import { FEATURES, featureVector, VARIANCE_FLOOR } from '../../src/core/featureVector.ts'
-import { type MotionFeatures, MotionFeatureExtractor } from '../../src/core/motionFeatures.ts'
-import { PlaybackSource } from '../../src/sensors/PlaybackSource.ts'
-import { type ScenarioName, synthesizeScenario } from '../../src/sensors/synthetic.ts'
-
-/**
- * シナリオを流して、0.5秒ごとの異常スコアを返す。
- * 音と動きの特徴量は別々の時刻に出来上がるので、同じ時刻の両方がそろったら特徴ベクトルにする
- * （この組み合わせは、パイプライン（#11）で src/ に移す予定）
- */
-async function scoreScenario(name: ScenarioName): Promise<AnomalyResult[]> {
-  const recording = synthesizeScenario(name)
-  const audioExtractor = new AudioFeatureExtractor(recording.sampleRate)
-  const motionExtractor = new MotionFeatureExtractor()
-  const scorer = new AnomalyScorer(FEATURES.length, { varianceFloor: VARIANCE_FLOOR })
-  const audioByT = new Map<number, AudioFeatures>()
-  const motionByT = new Map<number, MotionFeatures>()
-  const results: AnomalyResult[] = []
-
-  const join = (t: number) => {
-    const audio = audioByT.get(t)
-    const motion = motionByT.get(t)
-    if (!audio || !motion) return
-    results.push(scorer.push(t, featureVector(audio, motion)))
-    audioByT.delete(t)
-    motionByT.delete(t)
-  }
-
-  await new PlaybackSource('test', recording, { speed: Infinity }).start((e) => {
-    if (e.kind === 'audio') {
-      for (const f of audioExtractor.push(e.samples)) {
-        audioByT.set(f.t, f)
-        join(f.t)
-      }
-    } else if (e.kind === 'motion') {
-      for (const f of motionExtractor.push(e)) {
-        motionByT.set(f.t, f)
-        join(f.t)
-      }
-    }
-  })
-  return results
-}
-
-function at(results: AnomalyResult[], t: number): AnomalyResult {
-  const found = results.find((r) => Math.abs(r.t - t) < 1e-9)
-  assert.ok(found, `t=${t} の異常スコアがない`)
-  return found
-}
-
-function between(results: AnomalyResult[], from: number, to: number): AnomalyResult[] {
-  return results.filter((r) => r.t >= from && r.t <= to)
-}
+import { at, between, scoreScenario } from './scenario.ts'
 
 const normal = scoreScenario('normalWalk')
 const scream = scoreScenario('suddenRunAndScream')
