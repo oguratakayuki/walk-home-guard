@@ -10,26 +10,20 @@
  * - 「誤検知なので解除」を押すと Lv.0 に戻り、同じ出来事が続いている間は上がらない
  *
  * [このファイルが担保すること]
- * 合成シナリオ（#7）を、実機と同じ経路（PlaybackSource → 特徴量 → 異常スコア → 警戒レベル）で流したときに、
+ * 合成シナリオ（#7）を、実機と同じ経路（PlaybackSource → detect → DetectionPipeline：特徴量 → 異常スコア → 警戒レベル）で流したときに、
  * 上の5つが成り立つ。気配の演出（#16）・危険回避の支援（#17）は、このレベルの変化で動く。
  *
  * 状態の移り方の細かい規則（ヒステリシス・3秒の幅など）は、単体テスト tests/unit/alertLevel.test.ts で確かめる。
  */
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { type AlertState, AlertLevelMachine } from '../../src/core/alertLevel.ts'
+import type { AlertState } from '../../src/core/alertLevel.ts'
 import type { ScenarioName } from '../../src/sensors/synthetic.ts'
-import { at, between, scoreScenario } from './scenario.ts'
+import { at, between, runScenario } from './scenario.ts'
 
 /** シナリオを流して、0.5秒ごとの警戒レベルを返す。dismissAt を渡すと、その時刻に「解除」を押す */
 async function levelsOf(name: ScenarioName, dismissAt?: number): Promise<AlertState[]> {
-  const machine = new AlertLevelMachine()
-  const states: AlertState[] = []
-  for (const result of await scoreScenario(name)) {
-    states.push(machine.push(result))
-    if (result.t === dismissAt) states.push(machine.dismiss(result.t))
-  }
-  return states
+  return (await runScenario(name, dismissAt)).states
 }
 
 /** レベルが変わった時刻とレベル（例：['62:0', '71.5:1', '72:2']） */

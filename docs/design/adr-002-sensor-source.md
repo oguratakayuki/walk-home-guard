@@ -30,7 +30,7 @@ interface SensorSource {
 | C. RxJS（Observable） | 時間の扱い・合成が強力 | 学習の負担と依存が大きい。今の用途は「時刻順に1本で流す」だけ |
 | D. 非同期イテレータ（`for await`） | 受け取る側が流れの速さを決められる | マイクのような「押し出される」入力と相性が悪い |
 
-受け取る側が複数要るとき（画面とログの両方など）は、パイプライン（#11）で1つの listener から配る。
+受け取る側が複数要るとき（画面とログの両方など）は、`detect()`（#11）の onTick で受け取った判定の結果を配る。
 
 ### 2. 時刻は「計測を始めてからの秒」で表す
 
@@ -41,10 +41,10 @@ interface SensorSource {
 ```
 synthesize()  ─┐
                ├─▶ Recording（音・動き・正解ラベル） ─▶ PlaybackSource ─▶ SensorEvent
-WAV ＋ CSV（#11）┘
+WAV ＋ CSV（#11、loadRecording）┘
 ```
 
-- 合成データと録音ファイルで、再生の仕組み（時刻順に混ぜる・速さに合わせて待つ・止める）を共有する。#11 の ReplaySource は、ファイルを読んで `Recording` を作るだけになる。
+- 合成データと録音ファイルで、再生の仕組み（時刻順に混ぜる・速さに合わせて待つ・止める）を共有する。#11 では、ファイルを読んで `Recording` を作る `loadRecording()`（`src/sensors/recordingFiles.ts`）だけを足した。ReplaySource という別のクラスは作っていない。
 - 正解ラベル（異常の区間）を `Recording` に含め、反応の速さと見逃しの評価（M3）に使う。
 
 ### 4. 加速度は重力込みの値（`accelerationIncludingGravity`）を使う
@@ -75,3 +75,4 @@ WAV ＋ CSV（#11）┘
 - #6・#8 の特徴量は、`PlaybackSource` で合成データを流してテストできる。
 - 実機の入力（#14）は、マイクと DeviceMotion のイベントを `AudioChunk`・`MotionEvent` に変換するだけでよい。
 - BLE の熱画像センサー（#36）は、`HeartbeatEvent` が来なくなったことで、接続が途切れたと判断できる。
+- #11 で、録音ファイル（WAV ＋ CSV）も同じ `PlaybackSource` で流せるようになった。合成シナリオを保存して読み込み直して流しても、警戒レベルの変わり方は同じだった（形式は [データの流れ](../02-data-flow.md) の「録音ファイルの形式」）。

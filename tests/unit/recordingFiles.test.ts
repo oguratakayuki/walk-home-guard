@@ -1,0 +1,233 @@
+/**
+ * 録音ファイルの読み書き（src/sensors/recordingFiles.ts）のテスト。
+ *
+ * [このファイルが担保すること]
+ * - 書いて読むと、元の Recording に戻る（音は 16bit の丸めの範囲で。記録モードで保存したものを、そのままリプレイできる）
+ * - 別のアプリで録った WAV も読める：32bit 浮動小数点・2ch・LIST などの余分なチャンク・長さが奇数のチャンク・
+ *   拡張形式（WAVE_FORMAT_EXTENSIBLE）・録音の途中で止まって data の長さが壊れたもの
+ * - 読めない WAV（8bit・24bit・WAV でないもの）は、理由の分かるメッセージで止まる（黙って変な音を流さない）
+ * - CSV は、列の順・見出しの大文字小文字・改行（\r\n）・先頭の BOM・空の行によらず読める。おかしな値は、行番号つきのメッセージで止まる
+ * - 加速度の単位が違う（g 単位）・サンプリング周波数が壊れているファイルは止まる（黙って評価を狂わせない）
+ *
+ * 単体テスト：手で組み立てたバイト列・文字列で、形式の扱いを確かめる。
+ * 読み込んだ録音を流して、合成データと同じ判定になるかは、結合テスト tests/integration/replay.test.ts で確かめる。
+ */
+import assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
+import type { MotionSample } from '../../src/core/signals.ts'
+import {
+  encodeWav16,
+  formatLabelsCsv,
+  formatMotionCsv,
+  loadRecording,
+  parseLabelsCsv,
+  parseMotionCsv,
+  parseWav,
+  saveRecording,
+} from '../../src/sensors/recordingFiles.ts'
+
+interface WavSpec {
+  /** 1：整数 PCM、3：浮動小数点 */
+  audioFormat?: number
+  channels?: number
+  sampleRate?: number
+  bitsPerSample?: number
+  /** 拡張形式（fmt の形式番号を 0xFFFE にし、本当の形式をサブフォーマットに書く）にするか */
+  extensible?: boolean
+  /** サンプルの値（フレームごと・チャンネルごと）。形式に合わせて書き込む */
+  frames: number[][]
+  /** fmt の前に入れる、余分なチャンク */
+  extraChunks?: { id: string; bytes: number }[]
+  /** data チャンクに書く長さ（指定がなければ、実際の長さ） */
+  dataSizeOverride?: number
+}
+
+/** 仕様どおりの WAV のバイト列を、手で組み立てる。テストで「別のアプリが書いた WAV」を作るため */
+function buildWav(spec: WavSpec): ArrayBuffer {
+  const audioFormat = spec.audioFormat ?? 1
+  const channels = spec.channels ?? 1
+  const sampleRate = spec.sampleRate ?? 8000
+  const bits = spec.bitsPerSample ?? 16
+  const bytesPerSample = bits / 8
+  const fmtSize = spec.extensible ? 40 : 16
+  const dataSize = spec.frames.length * channels * bytesPerSample
+  const extras = spec.extraChunks ?? []
+  const extrasSize = extras.reduce((sum, c) => sum + 8 + c.bytes + (c.bytes % 2), 0)
+  const total = 12 + extrasSize + 8 + fmtSize + 8 + dataSize
+  const view = new DataView(new ArrayBuffer(total))
+  const id = (at: number, s: string) => [...s].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)))
+
+  id(0, 'RIFF')
+  view.setUint32(4, total - 8, true)
+  id(8, 'WAVE')
+  let at = 12
+  for (const chunk of extras) {
+    id(at, chunk.id)
+    view.setUint32(at + 4, chunk.bytes, true)
+    at += 8 + chunk.bytes + (chunk.bytes % 2)
+  }
+  id(at, 'fmt ')
+  view.setUint32(at + 4, fmtSize, true)
+  view.setUint16(at + 8, spec.extensible ? 0xfffe : audioFormat, true)
+  view.setUint16(at + 10, channels, true)
+  view.setUint32(at + 12, sampleRate, true)
+  view.setUint32(at + 16, sampleRate * channels * bytesPerSample, true)
+  view.setUint16(at + 20, channels * bytesPerSample, true)
+  view.setUint16(at + 22, bits, true)
+  if (spec.extensible) {
+    view.setUint16(at + 24, 22, true) // 拡張部分の長さ
+    view.setUint16(at + 32, audioFormat, true) // サブフォーマットの先頭2バイト
+  }
+  at += 8 + fmtSize
+  id(at, 'data')
+  view.setUint32(at + 4, spec.dataSizeOverride ?? dataSize, true)
+  at += 8
+  for (const frame of spec.frames) {
+    for (const value of frame) {
+      if (audioFormat === 3) view.setFloat32(at, value, true)
+      else if (bits === 16) view.setInt16(at, value, true)
+      else view.setUint8(at, value)
+      at += bytesPerSample
+    }
+  }
+  return view.buffer
+}
+
+describe('parseWav：自分で書いた WAV', () => {
+  it('16bit で書いて読むと、元の値に 1/32768 以内で戻る。-1〜1 の外は端に切り詰める', () => {
+    const samples = Float32Array.from([0, 0.5, -0.5, 0.999, -1, 1.7, -3])
+    const wav = parseWav(encodeWav16(samples, 48000))
+    assert.equal(wav.sampleRate, 48000)
+    const expected = [0, 0.5, -0.5, 0.999, -1, 1, -1]
+    wav.samples.forEach((v, i) => assert.ok(Math.abs(v - expected[i]) <= 1 / 32768, `${i}: ${v}`))
+  })
+})
+
+describe('parseWav：別のアプリで録った WAV', () => {
+  it('32bit 浮動小数点は、値をそのまま読む', () => {
+    const wav = parseWav(buildWav({ audioFormat: 3, bitsPerSample: 32, frames: [[0.25], [-0.75]] }))
+    assert.deepEqual([...wav.samples], [0.25, -0.75])
+  })
+
+  it('2ch は、左右の平均のモノラルにする', () => {
+    const wav = parseWav(buildWav({ channels: 2, frames: [[16384, 0], [-16384, -16384]] }))
+    assert.deepEqual([...wav.samples], [0.25, -0.5])
+  })
+
+  it('fmt の前の LIST（曲名などの情報）や、長さが奇数のチャンクを飛ばして読む', () => {
+    const wav = parseWav(
+      buildWav({
+        frames: [[16384]],
+        extraChunks: [
+          { id: 'LIST', bytes: 26 },
+          { id: 'odd ', bytes: 3 }, // 長さ 3 のあとに、詰め物の 1バイトがある
+        ],
+      }),
+    )
+    assert.deepEqual([...wav.samples], [0.5])
+  })
+
+  it('拡張形式（WAVE_FORMAT_EXTENSIBLE）でも、サブフォーマットを見て読む', () => {
+    const wav = parseWav(buildWav({ extensible: true, audioFormat: 3, bitsPerSample: 32, frames: [[0.125]] }))
+    assert.deepEqual([...wav.samples], [0.125])
+  })
+
+  it('録音の途中で止まり、data の長さが実際より長い（0xFFFFFFFF）ものは、ある分だけ読む', () => {
+    // 録音アプリが強制終了したファイル。途中までの音は、時刻のずれなく使える
+    const wav = parseWav(buildWav({ frames: [[8192], [-8192]], dataSizeOverride: 0xffffffff }))
+    assert.deepEqual([...wav.samples], [0.25, -0.25])
+  })
+
+  it('最後に 1サンプルに満たない半端なバイトがあれば、それだけ捨てる', () => {
+    // data の長さ 3 バイト（16bit の 1.5サンプル分）。最後に 1バイト足して、ファイルの長さもそろえる
+    const original = new Uint8Array(buildWav({ frames: [[8192]], dataSizeOverride: 3 }))
+    const bytes = new Uint8Array(original.length + 1)
+    bytes.set(original)
+    assert.deepEqual([...parseWav(bytes.buffer).samples], [0.25])
+  })
+})
+
+describe('parseWav：読めない WAV は、理由の分かるメッセージで止まる', () => {
+  it('8bit・24bit は「対応していない形式」', () => {
+    assert.throws(() => parseWav(buildWav({ bitsPerSample: 8, frames: [[128]] })), /対応していない WAV の形式.*8bit/)
+    assert.throws(() => parseWav(buildWav({ bitsPerSample: 24, frames: [] })), /対応していない WAV の形式.*24bit/)
+  })
+
+  it('サンプリング周波数が 8kHz〜192kHz の外（1Hz など、壊れた値）は Error', () => {
+    assert.throws(() => parseWav(buildWav({ sampleRate: 1, frames: [[0]] })), /1Hz は扱えない/)
+  })
+
+  it('WAV でないもの（MP3 など）・data チャンクがないものは Error', () => {
+    assert.throws(() => parseWav(new TextEncoder().encode('ID3 これは MP3').buffer), /WAV ではない/)
+    const noData = buildWav({ frames: [] }).slice(0, 12 + 8 + 16)
+    assert.throws(() => parseWav(noData), /data チャンクがない/)
+  })
+})
+
+const motion: MotionSample[] = [
+  { t: 0, accel: { x: 0.1, y: -0.2, z: 9.81 }, rotationRate: { x: 1, y: 2, z: 3 } },
+  { t: 0.0166, accel: { x: 0.15, y: -0.25, z: 9.7 }, rotationRate: { x: -1.5, y: 0, z: 0.25 } },
+]
+
+describe('parseMotionCsv：動きの CSV', () => {
+  it('書いて読むと、元の値に完全に戻る', () => {
+    assert.deepEqual(parseMotionCsv(formatMotionCsv(motion)), motion)
+  })
+
+  it('列の順・見出しの大文字小文字が違っても、改行が \\r\\n でも、先頭に BOM があっても、空の行があっても読める', () => {
+    const csv = '﻿Gz,Gy,Gx,Az,Ay,Ax,T\r\n3,2,1,9.81,-0.2,0.1,0\r\n\r\n0.25,0,-1.5,9.7,-0.25,0.15,0.0166\r\n'
+    assert.deepEqual(parseMotionCsv(csv), motion)
+  })
+
+  it('数値でない値・空の値は、行番号つきで止まる', () => {
+    assert.throws(() => parseMotionCsv('t,ax,ay,az,gx,gy,gz\n0,0,0,9.8,0,0,0\n0.1,abc,0,9.8,0,0,0\n'), /3行目：ax が数値でない/)
+    assert.throws(() => parseMotionCsv('t,ax,ay,az,gx,gy,gz\n0,,0,9.8,0,0,0\n'), /2行目：ax が数値でない（空）/)
+  })
+
+  it('列が足りない・時刻が前に戻るものは止まる。セミコロン区切りなら、カンマにするよう伝える', () => {
+    assert.throws(() => parseMotionCsv('t,ax,ay,az\n0,0,0,9.8\n'), /gx の列がない/)
+    assert.throws(() => parseMotionCsv('t;ax;ay;az;gx;gy;gz\n0;0;0;9.8;0;0;0\n'), /区切りはカンマ/)
+    assert.throws(() => parseMotionCsv('t,ax,ay,az,gx,gy,gz\n1,0,0,9.8,0,0,0\n0.5,0,0,9.8,0,0,0\n'), /3行目：時刻 0.5/)
+  })
+})
+
+describe('parseMotionCsv：加速度の単位の確かめ', () => {
+  it('g 単位で記録したファイル（静止で大きさ約 1）は、単位を直すよう伝えて止まる', () => {
+    // センサーロガーのアプリには、加速度を g（重力の何倍か）で書くものがある。
+    // そのまま読むと、揺れが 1/9.8 に見えて、検知の評価が黙って狂う
+    const csv = 't,ax,ay,az,gx,gy,gz\n0,0,0,1.0,0,0,0\n0.02,0.01,0,0.99,0,0,0\n'
+    assert.throws(() => parseMotionCsv(csv), /中央値）が 1\.00.*m\/s² に直す/)
+  })
+})
+
+describe('parseLabelsCsv：正解ラベルの CSV', () => {
+  it('書いて読むと、元に戻る。終わりが始まりより前なら止まる', () => {
+    const labels = [{ name: 'runAndScream', startSec: 70, endSec: 90 }]
+    assert.deepEqual(parseLabelsCsv(formatLabelsCsv(labels)), labels)
+    assert.throws(() => parseLabelsCsv('name,startSec,endSec\nx,5,3\n'), /2行目：終わり/)
+  })
+})
+
+describe('loadRecording・saveRecording：3つのファイルと Recording', () => {
+  it('保存して読み込むと、音（16bit の丸めの範囲）・動き・ラベル・長さが元に戻る', () => {
+    const recording = {
+      durationSec: 0.5,
+      sampleRate: 8000,
+      audio: Float32Array.from({ length: 4000 }, (_, i) => Math.sin(i / 10) * 0.5),
+      motion,
+      labels: [{ name: 'test', startSec: 0.1, endSec: 0.2 }],
+    }
+    const loaded = loadRecording(saveRecording(recording))
+    assert.equal(loaded.sampleRate, 8000)
+    assert.equal(loaded.durationSec, 0.5)
+    assert.equal(loaded.audio.length, 4000)
+    loaded.audio.forEach((v, i) => assert.ok(Math.abs(v - recording.audio[i]) <= 1 / 32768))
+    assert.deepEqual(loaded.motion, motion)
+    assert.deepEqual(loaded.labels, recording.labels)
+  })
+
+  it('ラベルの CSV がなければ、ラベルは空', () => {
+    const files = saveRecording({ durationSec: 1, sampleRate: 8000, audio: new Float32Array(8000), motion, labels: [] })
+    assert.deepEqual(loadRecording({ wav: files.wav, motionCsv: files.motionCsv }).labels, [])
+  })
+})

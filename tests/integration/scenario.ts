@@ -1,53 +1,48 @@
 /**
- * 結合テストの共通部品：合成シナリオを、実機と同じ経路で異常スコアまで流す。
+ * 結合テストの共通部品：合成シナリオや録音を、実機と同じ経路で流す。
  *
- * PlaybackSource → 音・動きの特徴量 → 特徴ベクトル → 異常スコア。
- * 音と動きの特徴量は別々の時刻に出来上がるので、同じ時刻の両方がそろったら特徴ベクトルにする
- * （この組み合わせは、パイプライン（#11）で src/ に移す予定）。
+ * PlaybackSource → detect → DetectionPipeline（特徴量 → 特徴ベクトル → 異常スコア → 警戒レベル）。
+ * アプリ本体と同じ部品を通すので、ここで確かめた結果を、そのまま実機での動きの説明に使える。
  *
  * ファイル名が .test.ts ではないので、これ自体はテストとして流れない。
  */
 import assert from 'node:assert/strict'
-import { type AnomalyResult, AnomalyScorer } from '../../src/core/anomaly.ts'
-import { type AudioFeatures, AudioFeatureExtractor } from '../../src/core/audioFeatures.ts'
-import { FEATURE_GROUPS, FEATURES, featureVector, VARIANCE_FLOOR } from '../../src/core/featureVector.ts'
-import { type MotionFeatures, MotionFeatureExtractor } from '../../src/core/motionFeatures.ts'
+import type { AlertState } from '../../src/core/alertLevel.ts'
+import type { AnomalyResult } from '../../src/core/anomaly.ts'
+import { DetectionPipeline, type PipelineTick } from '../../src/core/pipeline.ts'
+import { detect } from '../../src/sensors/detect.ts'
 import { PlaybackSource } from '../../src/sensors/PlaybackSource.ts'
+import type { Recording } from '../../src/sensors/SensorSource.ts'
 import { type ScenarioName, synthesizeScenario } from '../../src/sensors/synthetic.ts'
+
+export interface RunResult {
+  /** 0.5秒ごとの判定の結果 */
+  ticks: PipelineTick[]
+  /** 警戒レベルの並び。ticks の alert に、「解除」を押したときの状態を挟んだもの */
+  states: AlertState[]
+}
+
+/** 録音を待たずに流す。dismissAt を渡すと、その時刻の判定のあとに「解除」を押す */
+export async function runRecording(recording: Recording, dismissAt?: number): Promise<RunResult> {
+  const pipeline = new DetectionPipeline(recording.sampleRate)
+  const ticks: PipelineTick[] = []
+  const states: AlertState[] = []
+  await detect(new PlaybackSource('test', recording, { speed: Infinity }), pipeline, (tick) => {
+    ticks.push(tick)
+    states.push(tick.alert)
+    if (tick.t === dismissAt) states.push(pipeline.dismiss(tick.t))
+  })
+  return { ticks, states }
+}
+
+/** シナリオを流して、0.5秒ごとの判定の結果を返す */
+export function runScenario(name: ScenarioName, dismissAt?: number): Promise<RunResult> {
+  return runRecording(synthesizeScenario(name), dismissAt)
+}
 
 /** シナリオを流して、0.5秒ごとの異常スコアを返す（音・動きのまとまりごとの d² も含む） */
 export async function scoreScenario(name: ScenarioName): Promise<AnomalyResult[]> {
-  const recording = synthesizeScenario(name)
-  const audioExtractor = new AudioFeatureExtractor(recording.sampleRate)
-  const motionExtractor = new MotionFeatureExtractor()
-  const scorer = new AnomalyScorer(FEATURES.length, { varianceFloor: VARIANCE_FLOOR, groups: FEATURE_GROUPS })
-  const audioByT = new Map<number, AudioFeatures>()
-  const motionByT = new Map<number, MotionFeatures>()
-  const results: AnomalyResult[] = []
-
-  const join = (t: number) => {
-    const audio = audioByT.get(t)
-    const motion = motionByT.get(t)
-    if (!audio || !motion) return
-    results.push(scorer.push(t, featureVector(audio, motion)))
-    audioByT.delete(t)
-    motionByT.delete(t)
-  }
-
-  await new PlaybackSource('test', recording, { speed: Infinity }).start((e) => {
-    if (e.kind === 'audio') {
-      for (const f of audioExtractor.push(e.samples)) {
-        audioByT.set(f.t, f)
-        join(f.t)
-      }
-    } else if (e.kind === 'motion') {
-      for (const f of motionExtractor.push(e)) {
-        motionByT.set(f.t, f)
-        join(f.t)
-      }
-    }
-  })
-  return results
+  return (await runScenario(name)).ticks.map((tick) => tick.anomaly)
 }
 
 /** 時刻 t の値。`t` を持つものなら何でもよい（型引数 T。Ruby ならダックタイピング） */
