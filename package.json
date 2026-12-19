@@ -10,13 +10,18 @@
     "test": "node --test 'tests/**/*.test.ts'",
     "test:unit": "node --test tests/architecture.test.ts 'tests/unit/**/*.test.ts'",
     "test:integration": "node --test 'tests/integration/**/*.test.ts'",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "android:sync": "npm run build && cap sync android"
   },
   "dependencies": {
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/core": "^9.2.0",
+    "@capawesome-team/capacitor-android-foreground-service": "^9.0.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@capacitor/cli": "^9.2.0",
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",

@@ -1,0 +1,50 @@
+# Android アプリ（Capacitor）のファイル（APK）を作る。
+#
+# PC に Android Studio を入れずに、スマホで試すため（#25、PM 決定 2026-12-19）。
+# 作った APK は、Actions の実行結果の「Artifacts」からダウンロードできる（GitHub へのログインが必要）。
+# 手順は docs/pm/spike-25-background.md。
+name: Android APK
+
+on:
+  # 画面・コード・Android の設定が変わったときだけ作る（docs だけの変更では作らない）
+  push:
+    branches: [main]
+    paths: ['src/**', 'public/**', 'android/**', '*.html', 'package*.json', 'capacitor.config.ts', 'vite.config.ts', '.github/workflows/android.yml']
+  pull_request:
+    paths: ['src/**', 'public/**', 'android/**', '*.html', 'package*.json', 'capacitor.config.ts', 'vite.config.ts', '.github/workflows/android.yml']
+  # Actions の画面から、手で実行もできる
+  workflow_dispatch:
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      # Capacitor 9 の Android の部分は Java 21 でビルドする
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - name: 依存関係のインストール
+        run: npm ci
+      - name: 画面のビルドと、Android のプロジェクトへの写し（cap sync）
+        run: npm run build && npx cap sync android
+      # 標準のランナーには Android SDK が入っている。足りない SDK のバージョンは Gradle が自動で取ってくる
+      - name: APK（デバッグ版）のビルド
+        working-directory: android
+        run: ./gradlew assembleDebug --no-daemon
+      - name: APK を Artifacts に保存
+        uses: actions/upload-artifact@v4
+        with:
+          name: walk-home-guard-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 14
