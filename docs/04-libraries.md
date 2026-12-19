@@ -14,6 +14,8 @@
 |---|---|---|---|
 | **React** | 19.3.1 | 画面を部品（コンポーネント）に分けて書く | 学習中の技術で、隣のリポジトリでも使っている。状態（警戒レベルなど）が変わったときに、画面の該当部分だけを描き直せる |
 | **react-dom** | 19.3.1 | React の部品をブラウザの画面に描く | React で Web の画面を作るときの組み合わせ |
+| **@capacitor/core・@capacitor/android** | 9.2.0 | 同じ画面とコードを、Android アプリ（WebView）の中で動かす | 画面オフでのマイクの計測（必須の要件）のため、#25 で前倒しした（ADR-001） |
+| **@capawesome-team/capacitor-android-foreground-service** | 9.0.0 | フォアグラウンドサービス（通知欄に「計測中」を出し、画面を消してもアプリを止めないでもらう） | マイクの種類のサービスに対応し、MIT ライセンス。#25 で、これで足りるかを確かめる（足りなければ、Kotlin で自分で書く） |
 
 ## 開発で使うもの（devDependencies）
 
@@ -25,6 +27,7 @@
 | **oxlint** | 1.98.0 | lint | 速く、設定が少ない。React のフックの使い方の誤り（`rules-of-hooks`）を見つけられる | ESLint（設定ファイルと関連パッケージが多い） |
 | **@types/react・@types/react-dom** | 19.3.x | React の型定義 | TypeScript で React を使うのに必要 | — |
 | **@types/node** | 26.6.12 | Node の型定義 | テストで `node:test` や `node:fs` を型付きで使うため | — |
+| **@capacitor/cli** | 9.2.0 | Android のプロジェクト（`android/`）を作り、ビルドした画面を写す（`cap sync`） | Capacitor の公式の道具 | — |
 
 ## Node の標準機能
 
@@ -40,7 +43,6 @@
 |---|---|---|
 | グラフの描画（uPlot、または Canvas に自分で描く） | 解析ビューの時系列グラフ | 0.5秒ごとに点が増えても重くならないこと。uPlot は軽く（約50KB）、時系列に特化している |
 | PWA の設定（Service Worker・manifest） | オフラインでの起動、ホーム画面への追加 | 自分で書くか、`vite-plugin-pwa` を使うか |
-| Capacitor | Android のネイティブアプリにする | 画面オフでの見守りに進む段階で（ADR-001） |
 
 ## あえて使わないもの
 
