@@ -8,18 +8,20 @@
  * - クラクション（音だけ）・静かに走り出す（動きだけ）は Lv.1 止まり（周りに聞こえる演出はしない）
  * - クラクションが鳴り止めば、Lv.0 に戻る
  * - 「誤検知なので解除」を押すと Lv.0 に戻り、同じ出来事が続いている間は上がらない
+ * - 歩いて移動している間だけ上げる（#56）：信号で立ち止まる・駅で待つ・電車やバスに乗る、では上がらない。
+ *   ただし、立ち止まったところをつかまれる場面は見逃さない
  *
  * [このファイルが担保すること]
  * 合成シナリオ（#7）を、実機と同じ経路（PlaybackSource → detect → DetectionPipeline：特徴量 → 異常スコア → 警戒レベル）で流したときに、
- * 上の5つが成り立つ。気配の演出（#16）・危険回避の支援（#17）は、このレベルの変化で動く。
+ * 上の6つが成り立つ。気配の演出（#16）・危険回避の支援（#17）は、このレベルの変化で動く。
  *
  * 状態の移り方の細かい規則（ヒステリシス・3秒の幅など）は、単体テスト tests/unit/alertLevel.test.ts で確かめる。
  */
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import type { AlertState } from '../../src/core/alertLevel.ts'
-import type { ScenarioName } from '../../src/sensors/synthetic.ts'
-import { at, between, runScenario } from './scenario.ts'
+import { type ScenarioName, synthesize } from '../../src/sensors/synthetic.ts'
+import { at, between, runRecording, runScenario } from './scenario.ts'
 
 /** シナリオを流して、0.5秒ごとの警戒レベルを返す。dismissAt を渡すと、その時刻に「解除」を押す */
 async function levelsOf(name: ScenarioName, dismissAt?: number): Promise<AlertState[]> {
@@ -36,23 +38,25 @@ describe('機能7：警戒レベル — 普通に歩き続ける', () => {
 })
 
 describe('機能7：警戒レベル — 急に走り出し、叫び声が上がる（70秒）', () => {
-  it('1.5秒後に Lv.1、2秒後に Lv.2 に上がり、走っている間は Lv.2 のまま', async () => {
+  it('2秒後に Lv.2 に上がり（Lv.1 は飛ばす）、走っている間は Lv.2 のまま', async () => {
+    // #56 で「普段どおり」の d² が 0 近くになり、ならした値が閾値に届くのが 0.5秒遅れた。
+    // そのため Lv.1 と Lv.2 の条件が同じ 72秒に満たされ、まっすぐ Lv.2 になる（#56 より前は 71.5秒に Lv.1）
     const states = await levelsOf('suddenRunAndScream')
-    assert.deepEqual(changes(states), ['62:0', '71.5:1', '72:2'])
+    assert.deepEqual(changes(states), ['62:0', '72:2'])
     assert.ok(between(states, 72, 90).every((s) => s.level === 2))
   })
 
   it('75秒に「解除」を押すと Lv.0 に戻り、走り続けていても（90秒まで）上がらない', async () => {
     const states = await levelsOf('suddenRunAndScream', 75)
-    assert.deepEqual(changes(states), ['62:0', '71.5:1', '72:2', '75:0'])
+    assert.deepEqual(changes(states), ['62:0', '72:2', '75:0'])
     assert.ok(states.filter((s) => s.t > 75).every((s) => s.level === 0 && s.suppressed))
   })
 })
 
 describe('機能7：警戒レベル — 片方だけの変化は Lv.1 止まり', () => {
-  it('クラクション（音だけ、70〜72秒）：Lv.1 になり、鳴り止んで 5.5秒後（77.5秒）に Lv.0 に戻る', async () => {
+  it('クラクション（音だけ、70〜72秒）：Lv.1 になり、鳴り止んで 4.5秒後（76.5秒）に Lv.0 に戻る', async () => {
     const states = await levelsOf('hornWhileWalking')
-    assert.deepEqual(changes(states), ['62:0', '72:1', '77.5:0'])
+    assert.deepEqual(changes(states), ['62:0', '72:1', '76.5:0'])
     // 音は閾値を超えたが、動きは超えていない（だから Lv.2 にしない）
     assert.equal(at(states, 72).audioRecent, true)
     assert.equal(at(states, 72).motionRecent, false)
@@ -60,6 +64,53 @@ describe('機能7：警戒レベル — 片方だけの変化は Lv.1 止まり'
 
   it('静かに走り出す（動きだけ）：Lv.1 になり、走っている間（90秒まで）も Lv.2 にはならない', async () => {
     const states = await levelsOf('quietRun')
-    assert.deepEqual(changes(states), ['62:0', '71.5:1'])
+    assert.deepEqual(changes(states), ['62:0', '72:1'])
+  })
+})
+
+describe('機能7：警戒レベル — 歩いて移動している間だけ上げる（#56）', () => {
+  // #56 より前は、立ち止まると「揺れが普段より小さい」ことが異常とされ、信号待ちで Lv.1、電車・バスで Lv.2 になっていた
+  it('信号で 40秒立ち止まって、また歩く：ずっと Lv.0', async () => {
+    assert.deepEqual(changes(await levelsOf('stopAtSignal')), ['62:0'])
+  })
+
+  it('駅で 4分待ってから歩き出す：ずっと Lv.0（#56 より前は、待っている間に Lv.2）', async () => {
+    assert.deepEqual(changes(await levelsOf('longWaitThenWalk')), ['62:0'])
+  })
+
+  it('15分座ってから歩き出す：Lv.0 のまま（座っている間を「普段」として覚えない）', async () => {
+    // 座っている間も覚えると、「普段」が座っている状態に寄り、歩き出しただけで Lv.1 になる（実測 972秒）。
+    // 15分は長いので、音を 16kHz にして速くする（特徴量は 16kHz でも同じように出る。リスク R5）
+    const recording = synthesize(
+      [
+        { durationSec: 70, gait: 'walk', sound: 'street' },
+        { durationSec: 900, gait: 'still', sound: 'street' },
+        { durationSec: 60, gait: 'walk', sound: 'street' },
+      ],
+      { sampleRate: 16000, seed: 5 },
+    )
+    assert.deepEqual(changes((await runRecording(recording)).states), ['62:0'])
+  })
+
+  it('電車に乗る（発車・車内放送・ブレーキ）：ずっと Lv.0。乗っている間は「乗り物の中」で、上げるのを止めている', async () => {
+    const { ticks, states } = await runScenario('trainRide')
+    assert.deepEqual(changes(states), ['62:0'])
+    // 乗ってから 10秒（131秒）〜降りる（253秒）まで
+    assert.ok(between(ticks, 131, 253).every((t) => t.activity.inVehicle && t.alert.gated))
+    // 降りて 5秒歩くと、また上げられる
+    assert.equal(at(ticks, 263).alert.gated, false)
+  })
+
+  it('バスに乗る（段差・曲がり角・停留所での停車）：ずっと Lv.0', async () => {
+    // バスの揺れは、段差で一瞬「歩く」「走る」に見えることがある。乗り物の中は、5秒続けて歩くまで続く
+    assert.deepEqual(changes(await levelsOf('busRide')), ['62:0'])
+  })
+
+  it('立ち止まったところをつかまれ、もみ合って叫ぶ（85秒）：2秒後に Lv.2', async () => {
+    assert.deepEqual(changes(await levelsOf('grabbedAfterStop')), ['62:0', '87:2'])
+  })
+
+  it('立ち止まったところで、声を出さずにもみ合う（85秒）：2秒後に Lv.1（音がないので Lv.2 にはしない）', async () => {
+    assert.deepEqual(changes(await levelsOf('silentStruggle')), ['62:0', '87:1'])
   })
 })

@@ -14,19 +14,21 @@
  * src/sensors/detect.ts の役目（core はブラウザの API にも sensors にも依存しない決まり）。
  * 処理の流れは docs/03-processing-flow.md の 2。
  */
+import { type ActivityOptions, type ActivityState, ActivityTracker } from './activity.ts'
 import { type AlertOptions, AlertLevelMachine, type AlertState } from './alertLevel.ts'
 import { type AnomalyOptions, type AnomalyResult, AnomalyScorer } from './anomaly.ts'
 import { type AudioFeatureOptions, type AudioFeatures, AudioFeatureExtractor } from './audioFeatures.ts'
-import { FEATURE_GROUPS, FEATURES, featureVector, VARIANCE_FLOOR } from './featureVector.ts'
+import { FEATURE_GROUPS, FEATURES, featureVector, UPPER_ONLY, VARIANCE_FLOOR } from './featureVector.ts'
 import { type MotionFeatureOptions, type MotionFeatures, MotionFeatureExtractor } from './motionFeatures.ts'
 import type { MotionSample } from './signals.ts'
 
 export interface PipelineOptions {
   audio?: AudioFeatureOptions
   motion?: MotionFeatureOptions
-  /** 分散の下限とまとまりは、featureVector.ts の決まりを使う。それ以外を変えたいときに渡す */
-  anomaly?: Omit<AnomalyOptions, 'varianceFloor' | 'groups'>
+  /** 分散の下限・まとまり・上側だけを見るかは、featureVector.ts の決まりを使う。それ以外を変えたいときに渡す */
+  anomaly?: Omit<AnomalyOptions, 'varianceFloor' | 'groups' | 'upperOnly'>
   alert?: AlertOptions
+  activity?: ActivityOptions
   /**
    * 片方だけが届いて、待ち合わせを待っている特徴量の上限（件数）。既定 20（0.5秒ごとなら 10秒分）。
    * 片方の入力が止まったときに、待ちが増え続けないようにする
@@ -41,6 +43,8 @@ export interface PipelineTick {
   motion: MotionFeatures
   /** 特徴ベクトル（featureVector.ts の FEATURES の順） */
   x: number[]
+  /** 今の動き（歩く・乗り物らしい など）と、レベルを上げてよいか（#56） */
+  activity: ActivityState
   anomaly: AnomalyResult
   alert: AlertState
 }
@@ -55,6 +59,7 @@ export class DetectionPipeline {
   private readonly motionExtractor: MotionFeatureExtractor
   private readonly scorer: AnomalyScorer
   private readonly machine: AlertLevelMachine
+  private readonly tracker: ActivityTracker
   private readonly maxPending: number
 
   /**
@@ -78,8 +83,10 @@ export class DetectionPipeline {
       ...options.anomaly,
       varianceFloor: VARIANCE_FLOOR,
       groups: FEATURE_GROUPS,
+      upperOnly: UPPER_ONLY,
     })
     this.machine = new AlertLevelMachine(options.alert)
+    this.tracker = new ActivityTracker(options.activity)
     this.maxPending = options.maxPending ?? 20
   }
 
@@ -117,9 +124,11 @@ export class DetectionPipeline {
     dropUpTo(this.pendingMotion, key)
 
     const x = featureVector(audio, motion)
-    const anomaly = this.scorer.push(audio.t, x)
-    const alert = this.machine.push(anomaly)
-    return [{ t: audio.t, audio, motion, x, anomaly, alert }]
+    const activity = this.tracker.push(motion)
+    // 「普段の状態」は、歩いている間だけ覚える（走る・止まる・乗り物の中は覚えない。#56）
+    const anomaly = this.scorer.push(audio.t, x, activity.activity === 'walk')
+    const alert = this.machine.push(anomaly, activity.riseAllowed)
+    return [{ t: audio.t, audio, motion, x, activity, anomaly, alert }]
   }
 }
 

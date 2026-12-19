@@ -7,6 +7,7 @@
  * - 解除したあと、同じ出来事が続いている間は上がらない（クールダウン）。
  *   ただし、収まったあとの新しい出来事では上がる（本当の危険を見逃さない）
  * - Lv.2 は、音と動きの両方が直近 3秒に閾値を超えたときだけ（片方だけなら Lv.1 止まり）
+ * - 歩いて移動していない間（riseAllowed が false）は上げない。下がる・解除はできる（#56）
  *
  * 単体テスト：異常スコア（AnomalyResult）を手で作って渡し、状態の移り方だけを確かめる。
  * 合成シナリオ（走り出す＋叫び声・クラクションなど）でのレベルの動きは、結合テスト
@@ -168,5 +169,27 @@ describe('AlertLevelMachine：解除とクールダウン', () => {
     const states = run(machine, [...repeat(12, NORMAL), ...repeat(8, BOTH)], 67)
     assert.equal(states.at(-1)!.level, 2)
     assert.ok(states.at(-1)!.t < 66.5 + 30)
+  })
+})
+
+describe('AlertLevelMachine：歩いて移動していない間は上げない（#56）', () => {
+  it('riseAllowed が false の間は、音と動きが大きく外れても Lv.0 のまま（gated が true）。true になると上がる', () => {
+    // 乗り物の中・長く座っている間に、車内放送やブレーキで上がらないようにする仕組み。
+    // 止めるのは「上げる」だけ。許されたら、続いていた外れ具合でそのまま上がる
+    const machine = new AlertLevelMachine()
+    run(machine, repeat(4, NORMAL))
+    const blocked = repeat(10, BOTH).map((s, i) => machine.push(score(62 + i * 0.5, ...s), false))
+    assert.ok(blocked.every((s) => s.level === 0 && s.gated))
+    const allowed = machine.push(score(67, ...BOTH), true)
+    assert.equal(allowed.level, 2)
+    assert.equal(allowed.gated, false)
+  })
+
+  it('riseAllowed が false でも、下がる・解除はできる（乗り物に乗ったら、警戒は自然に収まる）', () => {
+    const machine = new AlertLevelMachine()
+    run(machine, [...repeat(4, NORMAL), ...repeat(4, BOTH)])
+    const fallen = repeat(20, NORMAL).map((s, i) => machine.push(score(64 + i * 0.5, ...s), false))
+    assert.equal(fallen.at(-1)!.level, 0)
+    assert.equal(machine.dismiss(80).level, 0)
   })
 })

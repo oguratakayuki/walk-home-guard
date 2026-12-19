@@ -53,6 +53,11 @@ export interface AlertState {
   motionRecent: boolean
   /** 解除のあとで、上げるのを止めている間か */
   suppressed: boolean
+  /**
+   * 歩いて移動していないため、上げるのを止めている間か（乗り物の中・長く座っている。#56）。
+   * 画面には「乗り物の中なので、警戒を休んでいます」のように出す
+   */
+  gated: boolean
 }
 
 /**
@@ -60,8 +65,13 @@ export interface AlertState {
  * これがないと、閾値の 1000倍の物音が 0.5秒あっただけで、ならした値が閾値を超えてしまう
  */
 const MAX_LOG_RATIO = 2
-/** log10(d² / 閾値) の下限。d² が 0（キャリブレーション直後など）でも −∞ にしない */
-const MIN_LOG_RATIO = -3
+/**
+ * log10(d² / 閾値) の下限。閾値の 1/10 より小さな値は、1/10 として扱う（どれも「普段どおり」）。
+ * d² が 0（キャリブレーション直後・上側だけを見る特徴量がすべて普段より小さい）でも −∞ にしない。
+ * また、下限が深いと、静かな時間が長いほどならした値が深く沈み、危ないときに上がるのが遅れる。
+ * 上側だけを見るようにしたら（#56）d² が 0 近くになることが増え、−3 では クラクション 2秒で Lv.1 に届かなくなった
+ */
+const MIN_LOG_RATIO = -1
 
 export class AlertLevelMachine {
   private readonly alpha: number
@@ -86,6 +96,8 @@ export class AlertLevelMachine {
   private lastMotionOver = -Infinity
   /** 解除のあと、上げるのを止めている期限（この時刻まで）。収まれば期限より前に解ける */
   private suppressedUntil = -Infinity
+  /** 最後の push で、歩いて移動していないため上げるのを止めていたか */
+  private gated = false
 
   constructor(options: AlertOptions = {}) {
     this.alpha = options.alpha ?? 0.3
@@ -101,10 +113,14 @@ export class AlertLevelMachine {
     this.motionGroup = options.motionGroup ?? 'motion'
   }
 
-  /** 0.5秒ごとの異常スコアを渡し、警戒レベルを返す */
-  push(result: AnomalyResult): AlertState {
+  /**
+   * 0.5秒ごとの異常スコアを渡し、警戒レベルを返す。
+   * riseAllowed が false の間は、上げない（下げる・解除はできる）。歩いて移動していない間に使う（activity.ts）
+   */
+  push(result: AnomalyResult, riseAllowed = true): AlertState {
     const t = result.t
     const previous = this.level
+    this.gated = !riseAllowed
     if (result.calibrating) return this.state(t, previous, false, false, false)
 
     // 1. スコアを対数にして、指数移動平均でならす。最初の1回は、その値から始める
@@ -131,9 +147,10 @@ export class AlertLevelMachine {
 
     // 5. レベルを決める。上げる（2 → 1 の順に見る）か、下げる（1段ずつ）か、そのまま
     let level: AlertLevel = previous ?? 0
-    if (!suppressed && this.lv2Streak >= this.riseCount) {
+    const canRise = !suppressed && riseAllowed
+    if (canRise && this.lv2Streak >= this.riseCount) {
       level = 2
-    } else if (!suppressed && level === 0 && this.lv1Streak >= this.riseCount) {
+    } else if (canRise && level === 0 && this.lv1Streak >= this.riseCount) {
       level = 1
     } else if (level > 0 && this.fallStreak >= this.fallCount) {
       // 1段下げたら数え直す（Lv.2 → Lv.0 まで、3秒ずつかけて下げる）
@@ -168,6 +185,7 @@ export class AlertLevelMachine {
       audioRecent,
       motionRecent,
       suppressed: t < this.suppressedUntil,
+      gated: this.gated,
     }
   }
 }

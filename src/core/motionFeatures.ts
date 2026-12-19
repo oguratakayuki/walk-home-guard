@@ -215,10 +215,13 @@ function stepRhythm(accelNorm: number[]): { stepHz: number; stepStrength: number
   if (peaks.length === 0) return { stepHz: 0, stepStrength: 0 }
 
   const highest = Math.max(...peaks.map(at))
+  // いちばん高い山でも低ければ、歩いていない。ここで返さないと、山がすべて負のとき
+  // （止まっている状態から、急に不規則な大きな動きになった窓など）、0.9 × 負の数 は元の数より大きいので
+  // 下の find が何も見つけられず、NaN になる（#56 の合成データ「もみ合い」で見つかった）
+  if (highest < MIN_STEP_STRENGTH) return { stepHz: 0, stepStrength: Math.max(0, highest) }
   // find は条件に合う最初の要素。peaks はずらし幅の小さい順なので、最も短い周期の山になる。Ruby の find / detect
   const lag = peaks.find((p) => at(p) >= 0.9 * highest)!
-  const stepStrength = Math.max(0, at(lag))
-  if (stepStrength < MIN_STEP_STRENGTH) return { stepHz: 0, stepStrength }
+  const stepStrength = at(lag)
 
   // 格子の間隔（1/50秒）より細かく山の位置を求める：山とその左右の3点を通る放物線の頂点
   // （1.8Hz の歩行は 27.8 点ごとなので、整数の位置だけだと 1.79Hz か 1.85Hz になってしまう）

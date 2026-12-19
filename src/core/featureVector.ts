@@ -20,6 +20,11 @@ interface FeatureSpec {
    * ほんの少しの変化で d² が際限なく大きくなるのを防ぐ
    */
   varianceFloor: number
+  /**
+   * 上側（普段より大きい）だけを異常とみなすか。大声・甲高い音・急な揺れ・速いリズム・急な回転のように、
+   * 大きくなる向きだけが危険のしるしの特徴量は true。立ち止まる・静かになるのを異常としないため（#56）
+   */
+  upperOnly: boolean
 }
 
 /**
@@ -29,19 +34,21 @@ interface FeatureSpec {
  * - stepStrength は使わない（歩いているかは stepHz が 0 かどうかで表れる）
  */
 export const FEATURES: readonly FeatureSpec[] = [
-  { name: 'snrDb', group: 'audio', pick: (a) => a.snrDb, varianceFloor: 1 ** 2 },
-  { name: 'centroidHz', group: 'audio', pick: (a) => a.centroidHz, varianceFloor: 50 ** 2 },
-  { name: 'highRatio', group: 'audio', pick: (a) => a.highRatio, varianceFloor: 0.01 ** 2 },
-  { name: 'fluxDb', group: 'audio', pick: (a) => a.fluxDb, varianceFloor: 1 ** 2 },
-  { name: 'accelStd', group: 'motion', pick: (_, m) => m.accelStd, varianceFloor: 0.05 ** 2 },
-  { name: 'jerkMax', group: 'motion', pick: (_, m) => m.jerkMax, varianceFloor: 1 ** 2 },
-  { name: 'stepHz', group: 'motion', pick: (_, m) => m.stepHz, varianceFloor: 0.05 ** 2 },
-  { name: 'gyroMean', group: 'motion', pick: (_, m) => m.gyroMean, varianceFloor: 0.5 ** 2 },
-  { name: 'pitchChangeDeg', group: 'motion', pick: (_, m) => m.pitchChangeDeg, varianceFloor: 0.5 ** 2 },
+  { name: 'snrDb', group: 'audio', pick: (a) => a.snrDb, varianceFloor: 1 ** 2, upperOnly: true },
+  { name: 'centroidHz', group: 'audio', pick: (a) => a.centroidHz, varianceFloor: 50 ** 2, upperOnly: true },
+  { name: 'highRatio', group: 'audio', pick: (a) => a.highRatio, varianceFloor: 0.01 ** 2, upperOnly: true },
+  { name: 'fluxDb', group: 'audio', pick: (a) => a.fluxDb, varianceFloor: 1 ** 2, upperOnly: true },
+  { name: 'accelStd', group: 'motion', pick: (_, m) => m.accelStd, varianceFloor: 0.05 ** 2, upperOnly: true },
+  { name: 'jerkMax', group: 'motion', pick: (_, m) => m.jerkMax, varianceFloor: 1 ** 2, upperOnly: true },
+  { name: 'stepHz', group: 'motion', pick: (_, m) => m.stepHz, varianceFloor: 0.05 ** 2, upperOnly: true },
+  { name: 'gyroMean', group: 'motion', pick: (_, m) => m.gyroMean, varianceFloor: 0.5 ** 2, upperOnly: true },
+  // 傾きの変化は絶対値（どちらに傾いても正）なので、大きくなる向きだけが「構え直す・落とす」のしるし
+  { name: 'pitchChangeDeg', group: 'motion', pick: (_, m) => m.pitchChangeDeg, varianceFloor: 0.5 ** 2, upperOnly: true },
 ]
 
 export const FEATURE_NAMES: readonly string[] = FEATURES.map((f) => f.name)
 export const VARIANCE_FLOOR: readonly number[] = FEATURES.map((f) => f.varianceFloor)
+export const UPPER_ONLY: readonly boolean[] = FEATURES.map((f) => f.upperOnly)
 
 /** 音・動きのまとまり。異常スコアで、まとまりごとの d² を出すのに使う（警戒レベルの「音と動きの両方」） */
 export const FEATURE_GROUPS: readonly FeatureGroup[] = (['audio', 'motion'] as const).map((group) => ({
