@@ -7,6 +7,7 @@
  * - 音と動きが届く順番によらず、同じ判定になる（実機では、どちらが先に届くか決まっていない）
  * - 片方の入力が止まっても、待ち合わせの待ちが増え続けない（直近 10秒分だけ残す）
  * - 「解除」が、警戒レベルの状態機械に届く
+ * - 「普段の状態」は歩いている間だけ覚える（止まっている間は、キャリブレーションが終わらない。#56）
  *
  * 単体テスト：雑音と静止の、中身に意味のない入力で、待ち合わせの仕組みだけを確かめる。
  * 合成シナリオを最後まで流したときのスコアとレベルは、結合テスト tests/integration/replay.test.ts で確かめる。
@@ -39,6 +40,14 @@ function stillMotion(fromSec: number, toSec: number): MotionSample[] {
     t: (first + i) / MOTION_HZ,
     accel: { x: 0.02 * gaussian(), y: 0.02 * gaussian(), z: 9.81 + 0.02 * gaussian() },
     rotationRate: { x: 0.1 * gaussian(), y: 0.1 * gaussian(), z: 0.1 * gaussian() },
+  }))
+}
+
+/** fromSec〜toSec 秒の、歩いている動き（60Hz）。上下に 1.8Hz で揺れる。リズムだけ分かればよいので、ほかの揺れは入れない */
+function walkingMotion(fromSec: number, toSec: number): MotionSample[] {
+  return stillMotion(fromSec, toSec).map((m) => ({
+    ...m,
+    accel: { ...m.accel, z: m.accel.z + 1.5 * Math.sin(2 * Math.PI * 1.8 * m.t) },
   }))
 }
 
@@ -109,12 +118,32 @@ describe('DetectionPipeline：音と動きの待ち合わせ', () => {
 
 describe('DetectionPipeline：解除', () => {
   it('キャリブレーションのあと「解除」を押すと、Lv.0 で、上げるのを止めている状態になる', () => {
-    // キャリブレーションを 1秒に縮めて、すぐにレベルが出るようにする
+    // キャリブレーションを 1秒（歩いて 2件）に縮めて、すぐにレベルが出るようにする
     const pipeline = new DetectionPipeline(SAMPLE_RATE, { anomaly: { calibrationSec: 1 } })
-    const ticks = pushInterleaved(pipeline, audioChunks(4.2), stillMotion(0, 4.2))
+    const ticks = pushInterleaved(pipeline, audioChunks(4.2), walkingMotion(0, 4.2))
     assert.equal(ticks.at(-1)!.alert.level, 0)
     const dismissed = pipeline.dismiss(4)
     assert.equal(dismissed.level, 0)
     assert.equal(dismissed.suppressed, true)
+  })
+})
+
+describe('DetectionPipeline：歩いている間だけ覚える（#56）', () => {
+  it('止まっている間は、キャリブレーションが終わらない（レベルは null のまま）。歩き出すと、歩いた件数で終わる', () => {
+    // 止まっている間に「普段」を覚えると、歩き出しただけで「普段と違う」になってしまう
+    const pipeline = new DetectionPipeline(SAMPLE_RATE, { anomaly: { calibrationSec: 1 } })
+    const still = pushInterleaved(pipeline, audioChunks(4.2), stillMotion(0, 4.2))
+    assert.ok(still.length > 0)
+    assert.ok(still.every((t) => t.activity.activity === 'still' && t.anomaly.calibrating && t.alert.level === null))
+  })
+
+  it('歩いていれば、1秒（2件）でキャリブレーションが終わり、3件目からレベルが出る', () => {
+    const pipeline = new DetectionPipeline(SAMPLE_RATE, { anomaly: { calibrationSec: 1 } })
+    const ticks = pushInterleaved(pipeline, audioChunks(4.2), walkingMotion(0, 4.2))
+    assert.ok(ticks.every((t) => t.activity.activity === 'walk'))
+    assert.deepEqual(
+      ticks.map((t) => t.anomaly.calibrating),
+      [true, true, ...ticks.slice(2).map(() => false)],
+    )
   })
 })

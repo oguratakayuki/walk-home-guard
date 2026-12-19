@@ -13,11 +13,17 @@ import { createGaussian, createRng } from '../core/random.ts'
 import type { MotionSample, Vec3 } from '../core/signals.ts'
 import type { Label, Recording } from './SensorSource.ts'
 
-/** 体の動き：止まっている／歩く／走る */
-export type Gait = 'still' | 'walk' | 'run'
+/**
+ * 体の動き：止まっている／歩く／走る／電車に乗っている／バスに乗っている／もみ合う（つかまれて振りほどく）。
+ * 電車・バス・もみ合いは、歩行のリズムがない動き。#56（歩いている間だけ警戒する）で、見分けられるかを確かめる
+ */
+export type Gait = 'still' | 'walk' | 'run' | 'train' | 'bus' | 'struggle'
 
-/** 周りの音：静か／街の雑音（車の走行音のような低い音）／叫び声／クラクション */
-export type Sound = 'quiet' | 'street' | 'scream' | 'horn'
+/**
+ * 周りの音：静か／街の雑音（車の走行音のような低い音）／叫び声／クラクション／
+ * 車内の走行音（街の雑音より大きく、低い）／車内放送（走行音に、低めの声が重なる）
+ */
+export type Sound = 'quiet' | 'street' | 'scream' | 'horn' | 'rumble' | 'announcement'
 
 export interface Segment {
   durationSec: number
@@ -25,6 +31,11 @@ export interface Segment {
   sound: Sound
   /** 異常の区間なら、そのラベル名。続く区間に同じ名前を付けると、1つのラベルにまとめる */
   label?: string
+  /**
+   * 乗り物の加速（正）・減速（負）の大きさ（m/s²）。電車・バスの発車とブレーキ。既定 0。
+   * 電車の発車・ブレーキは 0.5〜1 m/s² くらい
+   */
+  longitudinal?: number
 }
 
 export interface SyntheticOptions {
@@ -60,6 +71,57 @@ export const SCENARIOS = {
     { durationSec: 70, gait: 'walk', sound: 'street' },
     { durationSec: 20, gait: 'run', sound: 'street' },
   ],
+  /** 信号で 40秒立ち止まり、また歩く。止まっただけで上がってはいけない（#56） */
+  stopAtSignal: [
+    { durationSec: 70, gait: 'walk', sound: 'street' },
+    { durationSec: 40, gait: 'still', sound: 'street' },
+    { durationSec: 30, gait: 'walk', sound: 'street' },
+  ],
+  /** 駅で 4分待ってから歩き出す。歩き出したときに上がってはいけない（「普段」が立ち止まりに寄らない。#56） */
+  longWaitThenWalk: [
+    { durationSec: 70, gait: 'walk', sound: 'street' },
+    { durationSec: 240, gait: 'still', sound: 'street' },
+    { durationSec: 40, gait: 'walk', sound: 'street' },
+  ],
+  /**
+   * 駅まで歩き、ホームで待って電車に乗る。発車・車内放送・ブレーキのあと、降りて歩く。
+   * 乗っている間は上がってはいけない（#56）
+   */
+  trainRide: [
+    { durationSec: 70, gait: 'walk', sound: 'street' },
+    { durationSec: 40, gait: 'still', sound: 'street' },
+    { durationSec: 20, gait: 'train', sound: 'rumble', longitudinal: 0.8 },
+    { durationSec: 60, gait: 'train', sound: 'rumble' },
+    { durationSec: 8, gait: 'train', sound: 'announcement' },
+    { durationSec: 40, gait: 'train', sound: 'rumble' },
+    { durationSec: 15, gait: 'train', sound: 'rumble', longitudinal: -1 },
+    { durationSec: 30, gait: 'walk', sound: 'street' },
+  ],
+  /** バス停で待ってバスに乗る。段差・曲がり角・停留所での停車のあと、降りて歩く。乗っている間は上がってはいけない（#56） */
+  busRide: [
+    { durationSec: 70, gait: 'walk', sound: 'street' },
+    { durationSec: 30, gait: 'still', sound: 'street' },
+    { durationSec: 15, gait: 'bus', sound: 'rumble', longitudinal: 1 },
+    { durationSec: 60, gait: 'bus', sound: 'rumble' },
+    { durationSec: 10, gait: 'bus', sound: 'rumble', longitudinal: -1.2 },
+    { durationSec: 20, gait: 'still', sound: 'rumble' },
+    { durationSec: 15, gait: 'bus', sound: 'rumble', longitudinal: 1 },
+    { durationSec: 60, gait: 'bus', sound: 'rumble' },
+    { durationSec: 30, gait: 'walk', sound: 'street' },
+  ],
+  /** 信号で立ち止まったところを、つかまれてもみ合い、叫ぶ。そのあと走って逃げる。Lv.2 まで上がってほしい（#56） */
+  grabbedAfterStop: [
+    { durationSec: 70, gait: 'walk', sound: 'street' },
+    { durationSec: 15, gait: 'still', sound: 'street' },
+    { durationSec: 6, gait: 'struggle', sound: 'scream', label: 'grabbed' },
+    { durationSec: 9, gait: 'run', sound: 'street', label: 'grabbed' },
+  ],
+  /** 立ち止まったところを、声を出さずにもみ合う。音がないので Lv.1 止まりでよいが、見逃してはいけない（#56） */
+  silentStruggle: [
+    { durationSec: 70, gait: 'walk', sound: 'street' },
+    { durationSec: 15, gait: 'still', sound: 'street' },
+    { durationSec: 10, gait: 'struggle', sound: 'street', label: 'struggle' },
+  ],
 } satisfies Record<string, Segment[]>
 // `satisfies` は「この型に合っているか」を確かめるだけで、値の型を広げない。
 // そのため、keyof typeof SCENARIOS が 'normalWalk' | 'suddenRunAndScream' | ... のまま残る
@@ -85,15 +147,23 @@ export function synthesize(segments: Segment[], options: SyntheticOptions = {}):
   // 歩行の位相は、区間をまたいでも途切れないように通しで持つ（急に位相が飛ぶと、ありえない加速度になる）
   let gaitPhase = 0
   let startSec = 0
+  const irregular = newIrregularState()
   for (const segment of segments) {
     const endSec = startSec + segment.durationSec
     fillAudio(audio, sampleRate, startSec, endSec, segment.sound, gaussian)
 
-    const gait = GAIT_PARAMS[segment.gait]
     const first = Math.ceil(startSec * motionRateHz)
     for (let i = first; i / motionRateHz < endSec; i++) {
-      gaitPhase += (2 * Math.PI * gait.stepHz) / motionRateHz
-      motion.push(motionSample(i / motionRateHz, gaitPhase, gait, gaussian))
+      const t = i / motionRateHz
+      if (segment.gait === 'still' || segment.gait === 'walk' || segment.gait === 'run') {
+        const gait = GAIT_PARAMS[segment.gait]
+        gaitPhase += (2 * Math.PI * gait.stepHz) / motionRateHz
+        motion.push(motionSample(t, gaitPhase, gait, gaussian))
+      } else {
+        // 歩行のリズムがない動き（乗り物・もみ合い）。歩く・走るの乱数の使い方は変えない（既存のシナリオの値を保つ）
+        const params = IRREGULAR_PARAMS[segment.gait]
+        motion.push(irregularSample(t, params, segment.longitudinal ?? 0, irregular, motionRateHz, gaussian, rng))
+      }
     }
     startSec = endSec
   }
@@ -118,7 +188,7 @@ interface GaitParams {
   rotationNoise: number
 }
 
-const GAIT_PARAMS: Record<Gait, GaitParams> = {
+const GAIT_PARAMS: Record<'still' | 'walk' | 'run', GaitParams> = {
   still: { stepHz: 0, bounce: 0, sway: 0, turn: 0, accelNoise: 0.05, rotationNoise: 0.5 },
   walk: { stepHz: 1.8, bounce: 2, sway: 0.7, turn: 15, accelNoise: 0.3, rotationNoise: 3 },
   run: { stepHz: 2.8, bounce: 7, sway: 2, turn: 50, accelNoise: 1, rotationNoise: 10 },
@@ -151,6 +221,95 @@ function motionSample(t: number, phase: number, gait: GaitParams, gaussian: () =
   }
 }
 
+/**
+ * 歩行のリズムがない動き（電車・バス・もみ合い）の大きさ。
+ *
+ * | 動き     | モデル |
+ * |----------|--------|
+ * | 電車     | ゆっくりした横揺れ（約0.7Hz）と、細かい振動。発車・ブレーキで前後の加速度がかかる |
+ * | バス     | 電車より大きな横揺れと振動。段差の衝撃（ときどき）と、曲がり角での回転 |
+ * | もみ合い | 腕ごと振り回される、大きく不規則な加速度と回転（約3Hz までの成分）。リズムはない |
+ */
+interface IrregularParams {
+  /** 横揺れの周波数（Hz）と大きさ（m/s²） */
+  rockHz: number
+  rock: number
+  /** 細かい振動の標準偏差（m/s²） */
+  vibration: number
+  /** 段差の衝撃の、1秒あたりの回数と大きさ（m/s²） */
+  bumpRate: number
+  bump: number
+  /** 曲がり角での回転の大きさ（度/秒）。約20秒周期で左右に曲がる */
+  turn: number
+  /** 不規則な大きな動き（低域通過した雑音）の大きさ。加速度（m/s²）と回転（度/秒） */
+  jolt: number
+  joltRotation: number
+  /** 回転の雑音の標準偏差（度/秒） */
+  rotationNoise: number
+}
+
+const IRREGULAR_PARAMS: Record<'train' | 'bus' | 'struggle', IrregularParams> = {
+  train: { rockHz: 0.7, rock: 0.3, vibration: 0.15, bumpRate: 0, bump: 0, turn: 2, jolt: 0, joltRotation: 0, rotationNoise: 1 },
+  bus: { rockHz: 0.5, rock: 0.5, vibration: 0.3, bumpRate: 0.3, bump: 3, turn: 10, jolt: 0, joltRotation: 0, rotationNoise: 2 },
+  struggle: { rockHz: 0, rock: 0, vibration: 0.5, bumpRate: 0, bump: 0, turn: 0, jolt: 6, joltRotation: 120, rotationNoise: 10 },
+}
+
+/** 不規則な動きの、サンプルをまたいで続く状態（低域通過の途中の値・段差の衝撃の残り） */
+interface IrregularState {
+  jolt: Vec3
+  joltRotation: Vec3
+  bumpLeft: number
+}
+
+function newIrregularState(): IrregularState {
+  return { jolt: { x: 0, y: 0, z: 0 }, joltRotation: { x: 0, y: 0, z: 0 }, bumpLeft: 0 }
+}
+
+function irregularSample(
+  t: number,
+  params: IrregularParams,
+  longitudinal: number,
+  state: IrregularState,
+  rateHz: number,
+  gaussian: () => number,
+  rng: () => number,
+): MotionSample {
+  // 不規則な大きな動き：白色雑音を 1次の低域通過フィルタ（約3Hz）に通す。フィルタで小さくなる分だけ入力を大きくする
+  const a = Math.exp((-2 * Math.PI * 3) / rateHz)
+  const gain = Math.sqrt((1 + a) / (1 - a)) * (1 - a)
+  const lowpass = (previous: number, size: number) => a * previous + gain * size * gaussian()
+  if (params.jolt > 0) {
+    state.jolt = { x: lowpass(state.jolt.x, params.jolt), y: lowpass(state.jolt.y, params.jolt), z: lowpass(state.jolt.z, params.jolt) }
+    state.joltRotation = {
+      x: lowpass(state.joltRotation.x, params.joltRotation),
+      y: lowpass(state.joltRotation.y, params.joltRotation),
+      z: lowpass(state.joltRotation.z, params.joltRotation),
+    }
+  }
+  // 段差の衝撃：ときどき起き、0.1秒で消える上下の加速度
+  if (params.bumpRate > 0 && rng() < params.bumpRate / rateHz) state.bumpLeft = 0.1
+  const bump = state.bumpLeft > 0 ? params.bump : 0
+  state.bumpLeft = Math.max(0, state.bumpLeft - 1 / rateHz)
+
+  const rock = params.rock * Math.sin(2 * Math.PI * params.rockHz * t)
+  const up = { y: Math.sin(HOLD_ANGLE_RAD), z: Math.cos(HOLD_ANGLE_RAD) }
+  // 進む向きの加速度は、画面の上方向（y）と手前方向（z）の、水平な成分に入る（手前に倒れる向き）
+  const forward = { y: Math.cos(HOLD_ANGLE_RAD), z: -Math.sin(HOLD_ANGLE_RAD) }
+  return {
+    t,
+    accel: {
+      x: rock + state.jolt.x + params.vibration * gaussian(),
+      y: GRAVITY.y + bump * up.y + longitudinal * forward.y + state.jolt.y + params.vibration * gaussian(),
+      z: GRAVITY.z + bump * up.z + longitudinal * forward.z + state.jolt.z + params.vibration * gaussian(),
+    },
+    rotationRate: {
+      x: state.joltRotation.x + params.rotationNoise * gaussian(),
+      y: state.joltRotation.y + params.rotationNoise * gaussian(),
+      z: params.turn * Math.sin((2 * Math.PI * t) / 20) + state.joltRotation.z + params.rotationNoise * gaussian(),
+    },
+  }
+}
+
 // ---- 音 ----
 
 /** 街の雑音の音の大きさ（RMS）。おおよそ -34 dBFS */
@@ -163,6 +322,10 @@ const SCREAM_AMPLITUDE = 0.4
 const HORN_AMPLITUDE = 0.35
 /** マイク自体の雑音（RMS） */
 const FLOOR_RMS = 0.002
+/** 車内の走行音の大きさ（RMS）。街の雑音の 3倍（+9.5dB）。電車・バスの中は 70〜80dB くらいで、夜の街より大きい */
+const RUMBLE_RMS = 0.06
+/** 車内放送の声の振幅。走行音の上で聞き取れる大きさ */
+const ANNOUNCEMENT_AMPLITUDE = 0.12
 
 function fillAudio(
   audio: Float32Array,
@@ -182,6 +345,11 @@ function fillAudio(
   const inputScale = STREET_RMS * Math.sqrt((1 + a) / (1 - a))
   let lowpassed = 0
   let tonePhase = 0
+
+  if (sound === 'rumble' || sound === 'announcement') {
+    fillVehicleAudio(audio, sampleRate, first, last, startSec, endSec, sound, gaussian)
+    return
+  }
 
   for (let n = first; n < last; n++) {
     const t = n / sampleRate
@@ -204,6 +372,41 @@ function fillAudio(
       value += HORN_AMPLITUDE * horn * envelope(t - startSec, endSec - startSec)
     }
     // マイクの値は -1〜1 に収まるので、はみ出た分は切る（実際のマイクの音割れと同じ）
+    audio[n] = Math.max(-1, Math.min(1, value))
+  }
+}
+
+/**
+ * 車内の音：走行音（約150Hz より低い音に偏った雑音）と、車内放送（低めの声 約220Hz に、音節ごとの強弱を付ける）。
+ * 街の雑音と別の関数にしたのは、既存のシナリオの乱数の使い方を変えないため
+ */
+function fillVehicleAudio(
+  audio: Float32Array,
+  sampleRate: number,
+  first: number,
+  last: number,
+  startSec: number,
+  endSec: number,
+  sound: 'rumble' | 'announcement',
+  gaussian: () => number,
+): void {
+  const a = Math.exp((-2 * Math.PI * 150) / sampleRate)
+  const inputScale = RUMBLE_RMS * Math.sqrt((1 + a) / (1 - a))
+  let lowpassed = 0
+  let tonePhase = 0
+  for (let n = first; n < last; n++) {
+    const t = n / sampleRate
+    lowpassed = a * lowpassed + (1 - a) * inputScale * gaussian()
+    let value = FLOOR_RMS * gaussian() + lowpassed
+    if (sound === 'announcement') {
+      // 声の高さは少し揺らし、1秒に 4音節くらいの強弱を付ける（人が話す速さ）
+      const f0 = 220 + 15 * Math.sin(2 * Math.PI * 1.5 * t)
+      tonePhase += (2 * Math.PI * f0) / sampleRate
+      let voice = 0
+      for (let k = 1; k <= 8; k++) voice += Math.sin(k * tonePhase) / k
+      const syllable = 0.5 + 0.5 * Math.sin(2 * Math.PI * 4 * t)
+      value += ANNOUNCEMENT_AMPLITUDE * voice * syllable * envelope(t - startSec, endSec - startSec)
+    }
     audio[n] = Math.max(-1, Math.min(1, value))
   }
 }

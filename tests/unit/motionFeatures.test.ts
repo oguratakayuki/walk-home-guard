@@ -18,6 +18,7 @@ import { describe, it } from 'node:test'
 import { type MotionFeatures, MotionFeatureExtractor } from '../../src/core/motionFeatures.ts'
 import { createRng } from '../../src/core/random.ts'
 import type { MotionSample, Vec3 } from '../../src/core/signals.ts'
+import { synthesizeScenario } from '../../src/sensors/synthetic.ts'
 
 const G = 9.81
 const ZERO: Vec3 = { x: 0, y: 0, z: 0 }
@@ -175,5 +176,20 @@ describe('MotionFeatureExtractor：区切りと時刻', () => {
       features.map((f) => f.t),
       [2, 2.5],
     )
+  })
+})
+
+describe('MotionFeatureExtractor：どんな動きでも NaN にならない', () => {
+  it('止まっている状態から、急に不規則な大きな動き（もみ合い）になる窓でも、7つの特徴量がすべて有限の値', () => {
+    // 自己相関の山がすべて負になる窓で、歩行のリズムが NaN になっていた（#56 で見つかった）。
+    // NaN が1つ入ると、異常スコアと警戒レベルの計算が、そのあと全部壊れる
+    // 合成シナリオ silentStruggle（85秒まで立ち止まり、そこからもみ合う）の 82〜90秒。85.5秒の窓で NaN になっていた
+    const motion = synthesizeScenario('silentStruggle').motion.filter((m) => m.t >= 82 && m.t < 90)
+    const features = extractAll(motion)
+    assert.ok(features.some((f) => f.t === 85.5))
+    for (const f of features) {
+      const values = [f.accelMean, f.accelStd, f.jerkMax, f.stepHz, f.stepStrength, f.gyroMean, f.pitchChangeDeg]
+      assert.ok(values.every(Number.isFinite), `t=${f.t}: ${JSON.stringify(f)}`)
+    }
   })
 })

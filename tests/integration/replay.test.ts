@@ -52,10 +52,12 @@ describe('機能3：リプレイ — 録音ファイル（WAV ＋ CSV）にし�
 
       assert.deepEqual(changes(replayed.states), changes(direct.states))
       assert.equal(replayed.ticks.length, direct.ticks.length)
-      // 音を 16bit に丸めた分だけ、特徴量がわずかに変わる。実測は最大 0.07%
+      // 音を 16bit に丸めた分だけ、特徴量がわずかに変わる。実測は最大 0.07%。
+      // d² が閾値より小さいときは、閾値に対する差で比べる（上側だけを見るので d² が 0 になることがあり、0 で割れない）
       direct.ticks.forEach((tick, i) => {
         if (tick.anomaly.calibrating) return
-        const relative = Math.abs(replayed.ticks[i].anomaly.d2 - tick.anomaly.d2) / tick.anomaly.d2
+        const scale = Math.max(tick.anomaly.d2, tick.anomaly.threshold)
+        const relative = Math.abs(replayed.ticks[i].anomaly.d2 - tick.anomaly.d2) / scale
         assert.ok(relative < 0.005, `t=${tick.t}：d² の差 ${(relative * 100).toFixed(3)}%`)
       })
     })

@@ -7,6 +7,8 @@
  *   （閾値を「普段なら 1% しか出ない値」と確率で説明できる。Issue #9 の完了の条件）
  * - 外れた値が続いても、その間は普段の状態を更新しない（異常を「普段」として覚えない）
  * - z スコアで、どの特徴量がずれたかが分かる
+ * - 上側だけを見る特徴量は、普段より小さいずれを異常としない（#56）
+ * - 覚えるかどうか（learn）を呼ぶ側が決められ、キャリブレーションは覚えた件数で終わる（#56）
  *
  * 単体テスト：正規乱数のように答えの分かっている入力で、部品の振る舞いを確かめる。
  * 「普通に歩く」「走り出す＋叫び声」で異常スコアがどう動くかは、結合テスト
@@ -130,5 +132,52 @@ describe('AnomalyScorer：まとまり（音・動き）ごとの d²', () => {
     assert.ok(first.d2 < first.threshold, `first: ${first.d2} / ${first.threshold}`)
     // 閾値は、まとまりの特徴量の数を自由度とする χ² 分布の 99.9% 点
     assert.ok(Math.abs(first.threshold - chiSquareQuantile(0.999, 3)) < 1e-9)
+  })
+})
+
+describe('AnomalyScorer：上側だけを見る（#56）', () => {
+  it('上側だけを見る特徴量は、普段より小さくずれても d² は 0（立ち止まる・静かになるのは異常としない）', () => {
+    // 普段より大きくなる向きだけが危険のしるしの特徴量（大声・急な揺れ）で、
+    // 「止まった」「静かになった」を異常にしないための仕組み
+    const sample = createSampler(7)
+    const scorer = new AnomalyScorer(4, { varianceFloor: FLOOR, upperOnly: [true, true, true, true] })
+    for (let i = 0; i < 120; i++) scorer.push(i * 0.5, sample())
+    const below = scorer.push(60, [-10, -10, -1000, -0.1]) // すべて標準偏差の 10倍、小さい
+    assert.equal(below.d2, 0)
+    // z スコアは切り詰める前の値（解析ビューで、どちらにずれたかを見るため）
+    assert.ok(below.z.every((z) => z < -5), JSON.stringify(below.z))
+  })
+
+  it('同じ大きさで上にずれれば、閾値を超える', () => {
+    const sample = createSampler(7)
+    const scorer = new AnomalyScorer(4, { varianceFloor: FLOOR, upperOnly: [true, true, true, true] })
+    for (let i = 0; i < 120; i++) scorer.push(i * 0.5, sample())
+    const above = scorer.push(60, [10, 10, 1000, 0.1])
+    assert.ok(above.d2 > above.threshold, `${above.d2}`)
+  })
+
+  it('upperOnly の数が特徴量の数と違えば Error', () => {
+    assert.throws(() => new AnomalyScorer(4, { varianceFloor: FLOOR, upperOnly: [true] }))
+  })
+})
+
+describe('AnomalyScorer：覚えるかどうかを呼ぶ側が決める（#56）', () => {
+  it('learn が false の値は覚えない。キャリブレーションは「覚えた件数」で数えるので、その分延びる', () => {
+    // パイプラインは、歩いている間だけ覚える。止まっている間を「普段」に混ぜないため
+    const sample = createSampler(8)
+    const scorer = new AnomalyScorer(4, { varianceFloor: FLOOR })
+    // 最初の 50件（25秒）は覚えない → そのあと 120件で終わる。時刻ではなく件数なので、85秒まで続く
+    const skipped = Array.from({ length: 50 }, (_, i) => scorer.push(i * 0.5, sample(), false))
+    assert.ok(skipped.every((r) => r.calibrating && !r.baselineUpdated))
+    const learned = Array.from({ length: 121 }, (_, i) => scorer.push(25 + i * 0.5, sample()))
+    assert.equal(learned.findIndex((r) => !r.calibrating), 120)
+  })
+
+  it('キャリブレーションのあと、learn が false なら普段どおりの値でも更新しない', () => {
+    const sample = createSampler(9)
+    const scorer = new AnomalyScorer(4, { varianceFloor: FLOOR })
+    for (let i = 0; i < 120; i++) scorer.push(i * 0.5, sample())
+    const results = Array.from({ length: 50 }, (_, i) => scorer.push(60 + i * 0.5, sample(), false))
+    assert.ok(results.every((r) => !r.calibrating && !r.baselineUpdated))
   })
 })
