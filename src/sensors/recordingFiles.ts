@@ -1,7 +1,7 @@
 /**
  * 録音ファイル（音の WAV ＋ 動きの CSV ＋ 正解ラベルの CSV）と、Recording の読み書き。
  *
- * 記録モード（M3）で自分が録ったデータを、PlaybackSource でリプレイするために使う。
+ * 記録モード（M4）で自分が録ったデータを、PlaybackSource でリプレイするために使う。
  * 読み込んだ Recording は、合成データと同じ形なので、同じ経路（PlaybackSource → detect）で流せる。
  *
  * | ファイル | 形式 |

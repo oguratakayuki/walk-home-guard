@@ -7,7 +7,7 @@
  *
  * 本物の音や歩き方を精密に再現するものではない。特徴量（音の大きさ・高さの偏り、揺れの大きさ・
  * 歩行のリズム）が、想定どおりの向きに変わることを確かめるための、単純なモデルにしている。
- * 実際のデータでの確認は、記録モード（M3）で集めたデータで行う。
+ * 実際のデータでの確認は、記録モード（M4）で集めたデータで行う。
  */
 import { createGaussian, createRng } from '../core/random.ts'
 import type { MotionSample, Vec3 } from '../core/signals.ts'
