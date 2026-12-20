@@ -132,3 +132,36 @@ describe('AudioFeatureExtractor：雑音の床（SNR の基準）', () => {
     assert.ok(Math.abs(at(features, 27).snrDb) < 3, `${at(features, 27).snrDb}`)
   })
 })
+
+describe('AudioFeatureExtractor：デジタルの無音（音が途切れた間。#14）', () => {
+  /**
+   * 実機で AudioContext が止められると、detect が途切れた分を 0 で埋める（src/sensors/audioAlign.ts）。
+   * 0 の区間を「とても静かな音」として扱うと、雑音の床が −120dB に下がり、フラックスの比べる相手も 0 になって、
+   * 音が戻った瞬間に「急に大きな音がした」とみなしてしまう。0 の区間は「データなし」として扱うことを確かめる
+   */
+  const street = (seconds: number) =>
+    synthesize([{ durationSec: seconds, gait: 'still', sound: 'street' }], { sampleRate: 8000, seed: seconds }).audio
+
+  it('街の雑音 → 4.5秒の途切れ（すべて 0）→ 街の雑音、で、戻った直後も SNR・フラックスが跳ね上がらない', () => {
+    const before = street(12)
+    const gap = new Float32Array(4.5 * 8000)
+    const after = street(6)
+    const audio = new Float32Array(before.length + gap.length + after.length)
+    audio.set(before)
+    audio.set(gap, before.length)
+    audio.set(after, before.length + gap.length)
+    const features = extractAll(audio, 8000)
+    // 戻った直後（17秒・17.5秒）も、途切れる前（11.5秒）と同じくらい
+    const reference = at(features, 11.5)
+    for (const t of [17, 17.5]) {
+      const f = at(features, t)
+      assert.ok(Math.abs(f.snrDb - reference.snrDb) < 3, `t=${t} snrDb=${f.snrDb}（前 ${reference.snrDb}）`)
+      assert.ok(f.fluxDb < reference.fluxDb + 3, `t=${t} fluxDb=${f.fluxDb}（前 ${reference.fluxDb}）`)
+    }
+  })
+
+  it('最初から無音でも、SNR は 0dB（床がまだないので、その値を床とする）', () => {
+    const [f] = extractAll(new Float32Array(SAMPLE_RATE))
+    assert.equal(f.snrDb, 0)
+  })
+})

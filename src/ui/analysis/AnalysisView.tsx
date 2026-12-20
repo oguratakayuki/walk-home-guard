@@ -19,7 +19,8 @@ import { TimeChart } from './TimeChart.tsx'
 import { TickDetail } from './TickDetail.tsx'
 import { FEATURE_LABELS, SCENARIO_LABELS } from './labels.ts'
 import { buildEvents, describeEvent, featureSeries, labelReactions, levelSeries, SCORE_LINES, SCORE_RANGE, scoreSeries } from './timeline.ts'
-import { useReplay } from './useReplay.ts'
+import { DevicePanel } from './DevicePanel.tsx'
+import { type ReplayInput, useReplay } from './useReplay.ts'
 
 /** 速さの選択肢。Infinity は待たずに一気に計算する */
 const SPEEDS = [
@@ -46,11 +47,11 @@ const SCENARIO_NAMES = Object.keys(SCENARIOS) as ScenarioName[]
 const ratioFormat = (v: number) => `×${Number((10 ** v).toPrecision(1))}`
 
 export function AnalysisView() {
-  const [scenario, setScenario] = useState<ScenarioName>('suddenRunAndScream')
+  const [scenario, setScenario] = useState<ReplayInput>('suddenRunAndScream')
   const [speed, setSpeed] = useState(10)
   const [featureIndex, setFeatureIndex] = useState(0)
   const [cursorT, setCursorT] = useState<number | null>(null)
-  const { status, recording, ticks, play, stop } = useReplay()
+  const { status, recording, device, health, error, ticks, play, stop } = useReplay()
 
   // useMemo は、[] の中の値が変わったときだけ計算し直す（描き直しのたびに全部を作り直さない）。
   // Ruby の @series ||= ... に近いが、ticks が変われば作り直す
@@ -61,7 +62,10 @@ export function AnalysisView() {
   const events = useMemo(() => buildEvents(ticks, labels), [ticks, labels])
   const reactions = useMemo(() => labelReactions(ticks, labels), [ticks, labels])
 
-  const durationSec = recording?.durationSec ?? 90
+  // 実機は終わりがないので、今の時刻より少し先までを横軸にする（最初は 60秒）
+  const lastT = ticks.at(-1)?.t ?? 0
+  const durationSec = recording?.durationSec ?? (scenario === 'device' ? Math.max(60, Math.ceil((lastT + 10) / 30) * 30) : 90)
+  const isDevice = scenario === 'device'
   const bands: ChartBand[] = labels.map((l) => ({ from: l.startSec, to: l.endSec, label: l.name }))
   const cursorTick = cursorT === null ? undefined : ticks.find((tick) => tick.t === cursorT)
   const playing = status === 'preparing' || status === 'playing'
@@ -81,7 +85,8 @@ export function AnalysisView() {
         <label>
           シナリオ
           {/* select の値が変わったら、選んだ値で状態を更新する（Rails のフォームと違い、送信なしで画面に反映される） */}
-          <select value={scenario} onChange={(e) => setScenario(e.target.value as ScenarioName)} disabled={playing}>
+          <select value={scenario} onChange={(e) => setScenario(e.target.value as ReplayInput)} disabled={playing}>
+            <option value="device">この端末のマイクとセンサー（実機）</option>
             {SCENARIO_NAMES.map((name) => (
               <option key={name} value={name}>
                 {SCENARIO_LABELS[name].title}
@@ -91,7 +96,7 @@ export function AnalysisView() {
         </label>
         <label>
           速さ
-          <select value={String(speed)} onChange={(e) => setSpeed(Number(e.target.value))} disabled={playing}>
+          <select value={String(speed)} onChange={(e) => setSpeed(Number(e.target.value))} disabled={playing || isDevice}>
             {SPEEDS.map((s) => (
               <option key={s.label} value={String(s.value)}>
                 {s.label}
@@ -111,11 +116,16 @@ export function AnalysisView() {
       </section>
 
       <p className="note">
-        期待：{SCENARIO_LABELS[scenario].expect}。最初の約60秒は、普段の状態を覚える時間（キャリブレーション）です。
+        {isDevice
+          ? '「再生」を押すと、マイクの許可を求められます。許可すると、この端末のマイクと加速度・ジャイロで計測を始めます。'
+          : `期待：${SCENARIO_LABELS[scenario].expect}。最初の約60秒は、普段の状態を覚える時間（キャリブレーション）です。`}
         {status === 'preparing' && ' 準備中…'}
-        {status === 'playing' && ` 再生中… ${ticks.at(-1)?.t ?? 0}秒`}
+        {status === 'playing' && ` ${isDevice ? '計測中' : '再生中'}… ${lastT}秒`}
         {status === 'stopped' && ' 停止しました。'}
+        {status === 'failed' && ` 始められませんでした：${error}`}
       </p>
+
+      {device && <DevicePanel device={device} health={health} />}
 
       {reactions.length > 0 && (
         <ul className="reactions">

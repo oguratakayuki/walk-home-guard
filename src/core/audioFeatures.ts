@@ -133,6 +133,10 @@ export class AudioFeatureExtractor {
 
   /** 1つの窓を FFT し、今のまとまりに足し込む */
   private addFrame(frame: Float32Array): void {
+    // 途切れ（0 が続く区間）を含む窓は「データなし」として扱い、フラックスの比べる相手にしない（#14）。
+    // 実機で音が途切れた間は、detect が 0 で埋める。0 を含む窓を相手にすると、音が戻った瞬間に
+    // 「無音から急に増えた」とみなされ、誤検知する。途切れの境目をまたぐ窓（ほとんど 0 で、少しだけ音がある）も同じ
+    if (hasDropout(frame)) return
     const magnitude = magnitudeSpectrum(frame, this.hann)
     const power = new Float64Array(magnitude.length)
     for (let k = 0; k < magnitude.length; k++) {
@@ -179,10 +183,15 @@ export class AudioFeatureExtractor {
       if (k >= this.highBandBin) high += power
     }
 
-    // 雑音の床：直近 10秒の rmsDb の下位10%。「この場所の、静かなときの大きさ」とみなす
-    this.recentRmsDb.push(rmsDb)
-    if (this.recentRmsDb.length > this.noiseHistoryBlocks) this.recentRmsDb.shift()
-    const noiseFloorDb = percentile(this.recentRmsDb, 0.1)
+    // 雑音の床：直近 10秒の rmsDb の下位10%。「この場所の、静かなときの大きさ」とみなす。
+    // 途切れ（0 が続く区間）を含むまとまりは、床に入れない（#14）。入れると床が −120dB 近くまで下がり、
+    // 音が戻ってから 10秒の間、ふつうの雑音が +80dB 以上に見えてしまう
+    if (!hasDropout(samples)) {
+      this.recentRmsDb.push(rmsDb)
+      if (this.recentRmsDb.length > this.noiseHistoryBlocks) this.recentRmsDb.shift()
+    }
+    // まだ床がない（最初から無音）ときは、この値そのものを床にする（SNR 0dB）
+    const noiseFloorDb = this.recentRmsDb.length > 0 ? percentile(this.recentRmsDb, 0.1) : rmsDb
 
     const features: AudioFeatures = {
       t: blockEnd / this.sampleRate,
@@ -223,6 +232,23 @@ export class AudioFeatureExtractor {
     this.buffer = this.buffer.slice(drop)
     this.bufferStart = keepFrom
   }
+}
+
+/**
+ * 途切れとみなす、0 が続く長さ（サンプル数）。48kHz で約 1.3ms。
+ * 本物のマイクの音も、16bit で記録された静かな音では、ちょうど 0 がところどころに出る。
+ * ただし 64 個も続くことは、音が途切れた（detect が 0 で埋めた）とき以外にはない
+ */
+const DROPOUT_RUN = 64
+
+/** ちょうど 0 が DROPOUT_RUN 個以上続く区間を含むか（音が途切れた間に、detect が 0 で埋めたもの） */
+function hasDropout(samples: Float32Array): boolean {
+  let run = 0
+  for (const v of samples) {
+    run = v === 0 ? run + 1 : 0
+    if (run >= DROPOUT_RUN) return true
+  }
+  return false
 }
 
 /** 値の並びの、下から p の割合の位置の値（p = 0.1 なら下位10%）。並びは変えない */

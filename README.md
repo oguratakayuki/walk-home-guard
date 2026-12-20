@@ -50,7 +50,7 @@ npm run build    # 型チェックとビルド
 | パス | 内容 |
 |---|---|
 | `src/core/` | 信号処理・統計・警戒レベルの判定。ブラウザにも React にも依存しない純粋な計算（[決まり](src/core/README.md)） |
-| `src/sensors/` | 入力（SensorSource）。合成データ・再生、将来はマイク・加速度センサー・BLE |
+| `src/sensors/` | 入力（SensorSource）。合成データ・再生・実機のマイクと加速度センサー（DeviceSource）。将来は BLE |
 | `src/ui/` | 画面（React）。`analysis/` は解析ビュー |
 | `tests/` | テスト（`node --test`）。`unit/` は部品の仕様、`integration/` は機能の仕様、`architecture.test.ts` は設計の決まり |
 | `docs/design/` | 設計の判断（ADR） |
@@ -68,3 +68,4 @@ npm run build    # 型チェックとビルド
 - [ADR-001：MVP は Android 向けの PWA で作り、画面オフでの見守りは Capacitor で対応する](docs/design/adr-001-pwa-then-capacitor.md)
 - [ADR-002：入力の形（SensorSource）と、録った・合成したデータの再生](docs/design/adr-002-sensor-source.md)
 - [ADR-004：画面を消しても計測を続けるため、Capacitor の WebView に「見えている」と思わせ続ける](docs/design/adr-004-background-webview.md)
+- [ADR-005：実機の音と動きを、1つの時計にそろえ、途切れは「データなし」として埋める](docs/design/adr-005-live-input-timing.md)

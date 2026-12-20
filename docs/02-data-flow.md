@@ -7,8 +7,8 @@
 ```mermaid
 flowchart TD
     subgraph sources["SensorSource（入力の共通の形）"]
-        MIC["MicSource<br/>マイク 48kHz"]
-        MOT["MotionSource<br/>加速度・ジャイロ 約60Hz"]
+        MIC["MicSource ✅<br/>マイク 48kHz"]
+        MOT["MotionSource ✅<br/>加速度・ジャイロ 約60Hz"]
         FILE["録音ファイル ✅<br/>WAV ＋ IMU の CSV（loadRecording）"]
         SYN["合成シナリオ ✅<br/>（synthesize）"]
         PB["PlaybackSource ✅<br/>Recording を流す"]
@@ -59,6 +59,9 @@ flowchart TD
 | `MotionSample` | `src/core/signals.ts` | 時刻（秒）・重力込みの加速度（m/s²）・回転の速さ（度/秒）。特徴量の計算も使うので core に置く |
 | `Recording` | `src/sensors/SensorSource.ts` | 録った・合成したデータ一式（音・動き・正解ラベル） |
 | `PlaybackSource` | `src/sensors/PlaybackSource.ts` | `Recording` を流す。`speed` は 1 で等倍、`Infinity` で待たずに流す。音は 1024 サンプルずつ |
+| `MicSource` | `src/sensors/MicSource.ts` | 実機のマイク。自動の加工をオフにし、AudioWorklet（`public/audio/capture-processor.js`）から 1024 サンプルずつ、共通の時計の時刻を付けて流す。止められたら自動で再開する。設定・周波数・再開の回数を `info` に持つ |
+| `MotionSource` | `src/sensors/MotionSource.ts` | 実機の加速度・ジャイロ（`devicemotion`）。`toMotionSample`（`deviceMotion.ts`）で `MotionSample` にする。届いた周波数を `info` に持つ |
+| `DeviceSource` | `src/sensors/DeviceSource.ts` | `MicSource` と `MotionSource` を1本にまとめ、共通の時計（計測開始からの秒）と 1秒ごとのハートビートを持つ。時刻のそろえ方は [ADR-005](design/adr-005-live-input-timing.md) |
 | `synthesize()`・`SCENARIOS` | `src/sensors/synthetic.ts` | 区間（動き × 音 × ラベル）を並べて `Recording` を作る。種を固定すると毎回同じデータになる |
 | `loadRecording()`・`saveRecording()` | `src/sensors/recordingFiles.ts` | 録音ファイル（WAV ＋ CSV）と `Recording` を読み書きする。形式は下の「録音ファイルの形式」 |
 
@@ -69,11 +72,12 @@ flowchart TD
 | `DetectionPipeline` | `src/core/pipeline.ts` | `pushAudio(samples)`・`pushMotion(sample)` を受け取り、音と動きの特徴量を同じ時刻どうしで待ち合わせて、特徴ベクトル → 異常スコア → 警戒レベルまで求める。`dismiss(t)` は「誤検知なので解除」 |
 | `PipelineTick` | 同上 | 0.5秒ごとの判定の結果：時刻・音と動きの特徴量・特徴ベクトル・今の動き（歩く・乗り物らしい など）・異常スコア・警戒レベル。画面・ログ・解析ビューは、これを受け取る |
 | `ActivityTracker` | `src/core/activity.ts` | 動きの特徴量から、今の動き（歩く・走る・止まっている・乗り物らしい・もみ合いらしい）と、レベルを上げてよいかを決める（#56）。画面（#15）で「歩行中」「乗り物の中なので警戒を休んでいます」と出すのに使う |
-| `detect(source, pipeline, onTick)` | `src/sensors/detect.ts` | `SensorSource` のイベントを `kind` で振り分けてパイプラインに渡す。音のサンプリング周波数が違えば止める |
+| `detect(source, pipeline, onTick, onHealth?)` | `src/sensors/detect.ts` | `SensorSource` のイベントを `kind` で振り分けてパイプラインに渡す。音のサンプリング周波数が違えば止める。音は `AudioAligner`（`audioAlign.ts`）で時刻にそろえ、途切れた分を 0 で埋める。ハートビートのたびに `HealthMonitor`（`health.ts`）で止まっていないかを確かめ、変わったら `onHealth` に知らせる |
 
 - 判定は、動きの窓（2秒）がたまった 2秒後から、0.5秒ごとに出ます。それより前の音の特徴量は捨てます。
 - 音と動きのどちらが先に届いても、同じ判定になります（`tests/unit/pipeline.test.ts`）。
-- 片方の入力が止まったとき、もう片方の待ちは直近 10秒分（20件）だけ残します。止まっている間は判定が出ません。画面で知らせるのは、実機の入力（#14）で扱います。
+- 片方の入力が止まったとき、もう片方の待ちは直近 10秒分（20件）だけ残します。止まっている間は判定が出ません。2秒届かなければ `onHealth` で知らせます（解析ビューに出る。見守り画面は #15）。
+- 音が途切れて戻ったときは、途切れた分を 0 で埋めるので、判定は 0.5秒ごとに出続けます。0 が続く区間は、音の特徴量の計算で「データなし」として扱います（ADR-005）。
 - 録音の最後の 0.5秒は判定になりません。特徴量は、次のサンプルが届いたときにまとまりを締めるためです。リプレイでは「90秒の録音なら 89.5秒まで」になります。
 
 時刻は、すべて「計測（再生）を始めてからの秒」です。
