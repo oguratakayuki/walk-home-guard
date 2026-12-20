@@ -54,6 +54,14 @@ describe('summarizeWorkTime：AI の作業時間・PM の対応時間・リー�
     assert.deepEqual(summarizeWorkTime(shuffled, 0, min(40)), summarizeWorkTime([human(0), ai(1), ai(11), human(28), ai(30)], 0, min(40)))
   })
 
+  it('着手のコメントが依頼の発言より後でも、着手から最初の返答の終わりまでを AI の作業時間に数える（#77）', () => {
+    // -1分：PM の依頼 → 0分：着手のコメント → 10分まで AI が作業 → 12分に PM が「OK」→ 13分まで AI → 15分にマージ
+    const events = [human(-1), ai(-0.5), ai(10), human(12), ai(13)]
+    const time = summarizeWorkTime(events, 0, min(15))
+    assert.equal(time.aiMs, min(10) + min(1))
+    assert.equal(time.pmMs, min(2))
+  })
+
   it('返答がまだない発言は、AI の作業時間に数えない', () => {
     const time = summarizeWorkTime([human(0), ai(5), human(10)], 0, min(10))
     assert.equal(time.aiMs, min(5))

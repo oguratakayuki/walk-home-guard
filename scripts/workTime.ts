@@ -71,8 +71,9 @@ export function summarizeWorkTime(events: readonly TranscriptEvent[], from: numb
   let aiMs = 0
   let pmMs = 0
   let idleGaps = 0
-  // 今の発言の時刻と、それへの最後の返答の時刻
-  let promptAt: number | null = null
+  // 今の発言の時刻と、それへの最後の返答の時刻。
+  // AI は、PM の発言を受けてから「着手」のコメントを書くので、最初の作業は着手の時刻から数える（#77）
+  let promptAt: number | null = from
   let lastReplyAt: number | null = null
 
   // 1つの発言への作業を締める：AI の作業時間を足す
