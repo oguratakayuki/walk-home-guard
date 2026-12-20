@@ -28,7 +28,10 @@ export interface BlockRecord {
 }
 
 export interface Session {
-  /** 'pwa'（Chrome）・'native'（アプリ版）・'native-fgs'（アプリ版＋フォアグラウンドサービス） */
+  /**
+   * 'pwa'（Chrome）・'native'（アプリ版）・'native-fgs'（アプリ版＋フォアグラウンドサービス）。
+   * 末尾の '-visible' は、画面を消しても WebView を止めない（案 A）
+   */
   mode: string
   /** 開始の時刻（ミリ秒、Date.now）。音の時計の 0秒にあたる */
   startedAt: number
