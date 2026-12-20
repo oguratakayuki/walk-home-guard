@@ -61,17 +61,35 @@ export interface AlertState {
 }
 
 /**
+ * AlertOptions の既定値。各項目の意味は AlertOptions を参照。
+ * 解析ビュー（#12）も、Lv.1・Lv.2・下げる閾値の線を引くのにこの値を使う（同じ数値を2か所に書かない）。
+ * `Required<AlertOptions>` は「AlertOptions のすべての項目を省略不可にした型」。既定値の書き忘れを型で防ぐ
+ */
+export const ALERT_DEFAULTS: Readonly<Required<AlertOptions>> = {
+  alpha: 0.3,
+  riseCount: 3,
+  fallCount: 6,
+  lv1Ratio: 1,
+  lv2Ratio: 3,
+  downRatio: 0.5,
+  bothWindowSec: 3,
+  cooldownSec: 30,
+  audioGroup: 'audio',
+  motionGroup: 'motion',
+}
+
+/**
  * log10(d² / 閾値) の上限。閾値の 100倍より大きな値は、100倍として扱う。
  * これがないと、閾値の 1000倍の物音が 0.5秒あっただけで、ならした値が閾値を超えてしまう
  */
-const MAX_LOG_RATIO = 2
+export const MAX_LOG_RATIO = 2
 /**
  * log10(d² / 閾値) の下限。閾値の 1/10 より小さな値は、1/10 として扱う（どれも「普段どおり」）。
  * d² が 0（キャリブレーション直後・上側だけを見る特徴量がすべて普段より小さい）でも −∞ にしない。
  * また、下限が深いと、静かな時間が長いほどならした値が深く沈み、危ないときに上がるのが遅れる。
  * 上側だけを見るようにしたら（#56）d² が 0 近くになることが増え、−3 では クラクション 2秒で Lv.1 に届かなくなった
  */
-const MIN_LOG_RATIO = -1
+export const MIN_LOG_RATIO = -1
 
 export class AlertLevelMachine {
   private readonly alpha: number
@@ -100,17 +118,19 @@ export class AlertLevelMachine {
   private gated = false
 
   constructor(options: AlertOptions = {}) {
-    this.alpha = options.alpha ?? 0.3
-    this.riseCount = options.riseCount ?? 3
-    this.fallCount = options.fallCount ?? 6
+    // 渡されなかった項目は既定値を使う。Ruby の DEFAULTS.merge(options)
+    const o = { ...ALERT_DEFAULTS, ...options }
+    this.alpha = o.alpha
+    this.riseCount = o.riseCount
+    this.fallCount = o.fallCount
     // 比較は対数のまま行う（ならした値が対数なので）
-    this.lv1Log = Math.log10(options.lv1Ratio ?? 1)
-    this.lv2Log = Math.log10(options.lv2Ratio ?? 3)
-    this.downLog = Math.log10(options.downRatio ?? 0.5)
-    this.bothWindowSec = options.bothWindowSec ?? 3
-    this.cooldownSec = options.cooldownSec ?? 30
-    this.audioGroup = options.audioGroup ?? 'audio'
-    this.motionGroup = options.motionGroup ?? 'motion'
+    this.lv1Log = Math.log10(o.lv1Ratio)
+    this.lv2Log = Math.log10(o.lv2Ratio)
+    this.downLog = Math.log10(o.downRatio)
+    this.bothWindowSec = o.bothWindowSec
+    this.cooldownSec = o.cooldownSec
+    this.audioGroup = o.audioGroup
+    this.motionGroup = o.motionGroup
   }
 
   /**

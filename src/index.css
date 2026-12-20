@@ -31,3 +31,185 @@ body,
   color: #9fb0c3;
   font-size: 0.9rem;
 }
+
+/* 解析ビュー（#12）。グラフを見比べるので、見守り画面より幅を広く取る */
+.app.wide {
+  max-width: 760px;
+}
+
+.tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+button,
+select {
+  font: inherit;
+  color: inherit;
+  background: #1c2c42;
+  border: 1px solid #34495f;
+  border-radius: 6px;
+  padding: 6px 12px;
+}
+
+button[aria-pressed='true'] {
+  background: #2d4a6b;
+  border-color: #5ec8f2;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+}
+
+.controls label,
+.feature-select {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.85rem;
+  color: #9fb0c3;
+}
+
+.feature-select {
+  margin-top: 16px;
+}
+
+.reactions {
+  padding-left: 1.2em;
+  font-size: 0.9rem;
+}
+
+.chart {
+  margin: 12px 0 0;
+}
+
+.chart figcaption {
+  font-size: 0.85rem;
+  color: #c5d2e0;
+}
+
+.chart .legend {
+  margin-left: 10px;
+  font-size: 0.8rem;
+}
+
+.chart svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  cursor: crosshair;
+}
+
+.chart .axis {
+  fill: #7f93a8;
+  font-size: 10px;
+}
+
+.chart .grid {
+  stroke: #243649;
+}
+
+.chart .threshold {
+  stroke: #9fb0c3;
+  stroke-dasharray: 4 3;
+}
+
+.chart .threshold-label {
+  fill: #9fb0c3;
+  font-size: 9px;
+}
+
+.chart .band {
+  fill: rgb(255 107 107 / 0.12);
+}
+
+.chart .band-label {
+  fill: #ff9b9b;
+  font-size: 9px;
+}
+
+.chart .cursor {
+  stroke: #e8edf3;
+  stroke-width: 1;
+}
+
+.detail {
+  margin-top: 16px;
+  padding: 8px 12px;
+  background: #16263a;
+  border-radius: 8px;
+}
+
+.detail h3 {
+  margin: 4px 0 8px;
+  font-size: 1rem;
+}
+
+.detail table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+  margin-bottom: 8px;
+}
+
+.detail th,
+.detail td {
+  text-align: left;
+  padding: 2px 6px 2px 0;
+  font-weight: normal;
+}
+
+.detail tbody th {
+  color: #c5d2e0;
+}
+
+.zbar {
+  display: inline-block;
+  height: 8px;
+  max-width: 70%;
+  margin-right: 6px;
+  vertical-align: middle;
+  border-radius: 2px;
+}
+
+.zbar.up {
+  background: #ffb454;
+}
+
+.zbar.down {
+  background: #4f6a86;
+}
+
+.events {
+  list-style: none;
+  padding: 0;
+  font-size: 0.85rem;
+}
+
+.events button {
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: none;
+  border-bottom: 1px solid #243649;
+  border-radius: 0;
+  padding: 6px 0;
+}
+
+.event-t {
+  display: inline-block;
+  width: 4.5em;
+  color: #7f93a8;
+}
+
+.event.level button {
+  color: #ffb454;
+}
+
+.event.label button {
+  color: #ff9b9b;
+}

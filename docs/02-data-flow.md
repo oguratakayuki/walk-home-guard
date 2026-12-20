@@ -24,7 +24,7 @@ flowchart TD
     end
     ACT["アクション<br/>演出・共有・カウントダウン"]
     DB[("IndexedDB<br/>特徴量・スコア・イベント")]
-    VIEW["解析ビュー"]
+    VIEW["解析ビュー ✅<br/>今は再生中の結果を直接受け取る"]
 
     MIC --> RAW
     MOT --> RAW
@@ -43,6 +43,7 @@ flowchart TD
     LEVEL --> DB
     DB --> VIEW
     SCORE --> VIEW
+    LEVEL --> VIEW
 ```
 
 入力が実機のセンサーでも、録音ファイルでも、合成データでも、`SensorSource` から先の流れは同じです。そのため、リプレイで確かめた結果を、そのまま実機での動きの説明として使えます。
