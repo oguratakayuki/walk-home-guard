@@ -19,6 +19,24 @@ npm run lint     # oxlint
 npm run build    # 型チェックとビルド
 ```
 
+### コミット・push の前の確かめ（#70）
+
+`npm install` で、git の hook（`.githooks/`）が有効になります。コミットと push の前に、個人情報と秘密の値[^secret]が入っていないかを確かめ、見つかったら止めます。
+
+| いつ | 確かめるもの |
+|---|---|
+| コミットの前（pre-commit） | 追加した行・追加したファイルの名前・作者とコミッターのメール |
+| コミットのメッセージ（commit-msg） | メッセージの中身 |
+| push の前（pre-push） | 送るコミットすべて（中身・メッセージ・メール） |
+| CI（`npm run check:secrets`） | 追跡しているすべてのファイル |
+
+- 止めるもの：noreply 以外のメールアドレス、家の LAN の IP アドレス、API のキー・トークン・秘密鍵の形、`.env`・鍵のファイル、`recordings/`（実際の記録）
+- コミットのメールは noreply にします：`git -c user.email=4105216+oguratakayuki@users.noreply.github.com commit ...`
+- 住所・最寄り駅など、手元だけで止めたい語は `.git/info/secret-words` に1行1語で書きます（`.git` の中なので、リポジトリには入りません）
+- 誤検知のときは `--no-verify` で飛ばさず、ルール（`scripts/secretRules.ts`）を直します
+
+[^secret]: パスワードや API のキーのように、知られると他人に使われてしまう値。公開リポジトリに一度 push すると、消しても履歴やコピーに残る。
+
 ### Android の実機で試す
 
 マイクと加速度センサーは、HTTPS か `localhost` でしか使えません。USB でつなぐと、証明書なしで試せます。

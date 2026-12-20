@@ -1,0 +1,4 @@
+#!/bin/sh
+# コミットの前に、ステージした変更と作者のメールに、個人情報・秘密の値がないかを確かめる（#70）。
+# npm install のとき、package.json の prepare が git config core.hooksPath .githooks を実行して有効にする
+exec node --disable-warning=ExperimentalWarning scripts/check-secrets.ts staged

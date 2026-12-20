@@ -1,0 +1,3 @@
+#!/bin/sh
+# push の前に、送るコミットすべてを確かめる（#70）。送るコミットの一覧は、git が標準入力で渡す
+exec node --disable-warning=ExperimentalWarning scripts/check-secrets.ts push

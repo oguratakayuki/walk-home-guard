@@ -1,0 +1,3 @@
+#!/bin/sh
+# コミットのメッセージに、個人情報・秘密の値がないかを確かめる（#70）。$1 はメッセージのファイル
+exec node --disable-warning=ExperimentalWarning scripts/check-secrets.ts message "$1"
