@@ -62,6 +62,7 @@ flowchart TD
 | `MicSource` | `src/sensors/MicSource.ts` | 実機のマイク。自動の加工をオフにし、AudioWorklet（`public/audio/capture-processor.js`）から 1024 サンプルずつ、共通の時計の時刻を付けて流す。止められたら自動で再開する。設定・周波数・再開の回数を `info` に持つ |
 | `MotionSource` | `src/sensors/MotionSource.ts` | 実機の加速度・ジャイロ（`devicemotion`）。`toMotionSample`（`deviceMotion.ts`）で `MotionSample` にする。届いた周波数を `info` に持つ |
 | `DeviceSource` | `src/sensors/DeviceSource.ts` | `MicSource` と `MotionSource` を1本にまとめ、共通の時計（計測開始からの秒）と 1秒ごとのハートビートを持つ。時刻のそろえ方は [ADR-005](design/adr-005-live-input-timing.md) |
+| `startKeepAlive()`・`stopKeepAlive()` | `src/sensors/keepAlive.ts` | アプリ版でだけ、画面を消しても計測を続ける仕組み（フォアグラウンドサービスと、WebView に「見えている」と思わせる。[ADR-004](design/adr-004-background-webview.md)）をオン・オフする。`DeviceSource` が、マイクの許可を得た直後にオンにし、停止で戻す |
 | `synthesize()`・`SCENARIOS` | `src/sensors/synthetic.ts` | 区間（動き × 音 × ラベル）を並べて `Recording` を作る。種を固定すると毎回同じデータになる |
 | `loadRecording()`・`saveRecording()` | `src/sensors/recordingFiles.ts` | 録音ファイル（WAV ＋ CSV）と `Recording` を読み書きする。形式は下の「録音ファイルの形式」 |
 

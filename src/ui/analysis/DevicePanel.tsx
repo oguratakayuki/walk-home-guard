@@ -4,12 +4,21 @@
  * - ブラウザによる音の自動加工（自動の音量調整・雑音除去・エコー除去）が、実際にオフになっているか（リスク R1、#28）
  * - 音のサンプリング周波数と、動きのセンサーの周波数（リスク R5、#32）
  * - 音・動きのセンサーが止まっていないか。AudioContext を自動で再開した回数
+ * - 画面を消しても計測を続けられるか（アプリ版だけ。ADR-004）
  *
  * 値は DeviceSource が持っているものを、そのまま読む（0.5秒ごとの判定で、画面が描き直されるたびに新しくなる）。
  */
 import type { DeviceSource } from '../../sensors/DeviceSource.ts'
 import type { SensorHealth } from '../../sensors/health.ts'
 import type { SettingValue } from '../../sensors/MicSource.ts'
+
+/** 画面を消しても計測を続けられるかを、画面の文にする */
+function keepAliveText(state: string): string {
+  if (state === 'on') return '✅ できる（通知欄に「見守り中」）'
+  if (state === 'pending') return '確かめ中'
+  if (state === 'unsupported') return '❔ ブラウザではできない（アプリ版で使う）'
+  return `⚠️ ${state}`
+}
 
 /** 自動の加工の設定を、画面の文にする。false だけが「オフ」 */
 function settingText(value: SettingValue): string {
@@ -56,6 +65,10 @@ export function DevicePanel({ device, health }: { device: DeviceSource; health: 
                 ? '確かめ中'
                 : `音 ${health.audioStalled ? '⚠️ 止まっている' : '✅ 届いている'}・動き ${health.motionStalled ? '⚠️ 止まっている' : '✅ 届いている'}`}
             </td>
+          </tr>
+          <tr>
+            <th>画面を消しても計測</th>
+            <td>{keepAliveText(device.keepAlive)}</td>
           </tr>
           <tr>
             <th>音の自動の再開</th>

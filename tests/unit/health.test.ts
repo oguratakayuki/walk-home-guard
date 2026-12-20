@@ -8,7 +8,7 @@
  */
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { HealthMonitor } from '../../src/sensors/health.ts'
+import { HealthMonitor, hasSound } from '../../src/sensors/health.ts'
 
 describe('HealthMonitor：センサーが止まっていないか', () => {
   it('両方が届いていれば、止まっていない。最初の確かめは、変化として知らせる', () => {
@@ -46,5 +46,18 @@ describe('HealthMonitor：センサーが止まっていないか', () => {
     health.onAudio(5.5)
     health.onMotion(5.6)
     assert.deepEqual(health.check(6), { t: 6, audioStalled: false, motionStalled: false, changed: true })
+  })
+})
+
+describe('hasSound：0 だけの音を「届いていない」と見分ける', () => {
+  /**
+   * Android は、裏に回ったアプリのマイクに、止めずに 0 だけの音を渡す。かたまりが届くだけで「届いている」とすると、
+   * 画面を消して音が取れていないのに気づけない（#14 の実機の確認で判明）
+   */
+  it('すべて 0 なら false、1つでも 0 でなければ true（とても小さな値でも）', () => {
+    assert.equal(hasSound(new Float32Array(1024)), false)
+    const quiet = new Float32Array(1024)
+    quiet[500] = 1e-7
+    assert.equal(hasSound(quiet), true)
   })
 })

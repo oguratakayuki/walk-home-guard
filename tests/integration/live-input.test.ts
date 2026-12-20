@@ -49,6 +49,34 @@ class LossySource implements SensorSource {
   }
 }
 
+/** 音のかたまりのうち、時刻が [from, to) に入るものの中身を 0 にする（Android が裏に回ったアプリに渡す無音のまね） */
+class SilencingSource implements SensorSource {
+  readonly name = 'silencing'
+  private readonly inner: SensorSource
+  private readonly from: number
+  private readonly to: number
+
+  constructor(inner: SensorSource, from: number, to: number) {
+    this.inner = inner
+    this.from = from
+    this.to = to
+  }
+
+  start(listener: SensorListener): Promise<void> {
+    return this.inner.start((event) => {
+      if (event.kind === 'audio' && event.t >= this.from && event.t < this.to) {
+        listener({ ...event, samples: new Float32Array(event.samples.length) })
+      } else {
+        listener(event)
+      }
+    })
+  }
+
+  stop(): void {
+    this.inner.stop()
+  }
+}
+
 /** 音のかたまりのうち、時刻が [from, to) に入るものを落とす */
 const dropAudio = (from: number, to: number) => (event: SensorEvent) => event.kind === 'audio' && event.t >= from && event.t < to
 
@@ -106,5 +134,21 @@ describe('機能1・2：マイクと動きの入力 — 歩いている途中で
     // 最初の確かめ（0秒）・83秒のハートビートで止まった（最後の音は 80秒の手前）・85秒で戻った
     assert.deepEqual(audio, ['0:動', '83:止', '85:動'])
     assert.ok(health.every((h) => !h.motionStalled))
+  })
+})
+
+describe('機能1・2：マイクと動きの入力 — 画面を消して、Android が 0 だけの音を渡す（80〜90秒）', () => {
+  it('かたまりは届いていても「音が止まった」と知らせ、誤検知はしない', async () => {
+    const recording = synthesizeScenario('normalWalk')
+    const pipeline = new DetectionPipeline(recording.sampleRate)
+    const ticks: PipelineTick[] = []
+    const health: SensorHealth[] = []
+    const source = new SilencingSource(new PlaybackSource('test', recording, { speed: Infinity }), 80, 90)
+    await detect(source, pipeline, (tick) => ticks.push(tick), (h) => health.push(h))
+    assert.deepEqual(
+      health.map((h) => `${h.t}:${h.audioStalled ? '止' : '動'}`),
+      ['0:動', '83:止'],
+    )
+    assert.deepEqual(changes(ticks), ['62:0'])
   })
 })

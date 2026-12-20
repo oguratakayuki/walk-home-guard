@@ -1,0 +1,56 @@
+/**
+ * 画面を消しても計測を続けるための仕組みを、オン・オフする（#14。ADR-004 の案 A）。
+ *
+ * アプリ版（Capacitor）の中でだけ動く。ブラウザ（PWA）では何もしない（画面を消すと止まる。ADR-001）。
+ * 1. フォアグラウンドサービス（マイクの種類）：通知欄に「見守り中」を出し、Android にアプリを止めないよう頼む。
+ *    これがないと、Android は裏に回ったアプリのマイクに 0 だけの音を渡す
+ * 2. WebView に「見えている」と思わせ続ける（android の KeepVisibleWebView）：これがないと、
+ *    画面が消えて約1分で、WebView がページの JavaScript と音の処理を止める
+ *
+ * 試験の画面（src/spike/background/main.ts）で確かめた手順と同じ。
+ */
+import { Capacitor, registerPlugin } from '@capacitor/core'
+import { ForegroundService, ServiceType } from '@capawesome-team/capacitor-android-foreground-service'
+
+/**
+ * アプリ側（android/.../WebViewVisibilityPlugin.java）のプラグイン。registerPlugin は、名前で Java のクラスとつなぐ。
+ * 型は自分で書く（Java から型は作られない）
+ */
+interface WebViewVisibility {
+  setKeepVisible(options: { enabled: boolean }): Promise<void>
+}
+const webViewVisibility = registerPlugin<WebViewVisibility>('WebViewVisibility')
+
+/** 通知の番号。同じ番号で出し直すと、通知が1つにまとまる */
+const NOTIFICATION_ID = 1
+
+/** アプリ版の中で動いているか */
+export function canKeepAlive(): boolean {
+  return Capacitor.isNativePlatform()
+}
+
+/**
+ * 画面を消しても計測を続けるようにする。マイクの許可を得たあと（画面が見えている間）に呼ぶ。
+ * Android 14 以降は、この順でないと、マイクの種類のフォアグラウンドサービスを始められない
+ */
+export async function startKeepAlive(): Promise<void> {
+  if (!canKeepAlive()) return
+  // 通知を出す許可（Android 13 以降）。断られても、サービスは動く（通知が見えないだけ）
+  await ForegroundService.requestPermissions()
+  await ForegroundService.startForegroundService({
+    id: NOTIFICATION_ID,
+    title: '見守り中',
+    body: 'マイクと動きのセンサーで計測しています',
+    smallIcon: 'ic_stat_monitor',
+    serviceType: ServiceType.Microphone,
+    silent: true,
+  })
+  await webViewVisibility.setKeepVisible({ enabled: true })
+}
+
+/** 元に戻す。計測していないときは、普通のアプリと同じに止まるようにする（ADR-004 の 3） */
+export async function stopKeepAlive(): Promise<void> {
+  if (!canKeepAlive()) return
+  await webViewVisibility.setKeepVisible({ enabled: false })
+  await ForegroundService.stopForegroundService()
+}

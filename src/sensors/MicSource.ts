@@ -10,6 +10,8 @@
  *    計測開始からの秒にする
  * 4. AudioContext が止められたら（suspended など）、自動で再開する。#25 の実機の試験で、画面が見えている間に
  *    1回止められ、音が 4.6秒途切れた（ADR-004）。途切れた分は detect の AudioAligner が無音で埋める
+ * 5. マイクの許可を得たら、onPermitted を呼ぶ。DeviceSource が、画面を消しても計測を続ける仕組み（keepAlive.ts）を
+ *    ここで始める（Android は、マイクの許可のあとでないと、マイクを使うフォアグラウンドサービスを始めさせない）
  */
 import type { SensorListener, SensorSource } from './SensorSource.ts'
 
@@ -43,9 +45,12 @@ export class MicSource implements SensorSource {
   private context: AudioContext | null = null
   private stream: MediaStream | null = null
   private finish: (() => void) | null = null
+  private readonly onPermitted: () => Promise<void>
 
-  constructor(sampleRate = 48000) {
+  /** @param onPermitted マイクの許可を得た直後に呼ぶ（既定は何もしない） */
+  constructor(sampleRate = 48000, onPermitted: () => Promise<void> = async () => {}) {
     this.sampleRate = sampleRate
+    this.onPermitted = onPermitted
   }
 
   /**
@@ -60,6 +65,7 @@ export class MicSource implements SensorSource {
       audio: { autoGainControl: false, noiseSuppression: false, echoCancellation: false },
     })
     this.stream = stream
+    await this.onPermitted()
     // getAudioTracks()[0] は、マイクの音の流れ。getSettings() は、実際に使われている設定を返す
     const settings = stream.getAudioTracks()[0]?.getSettings() ?? {}
     this.info = {

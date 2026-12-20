@@ -14,7 +14,7 @@
  */
 import type { DetectionPipeline, PipelineTick } from '../core/pipeline.ts'
 import { AudioAligner } from './audioAlign.ts'
-import { HealthMonitor, type SensorHealth } from './health.ts'
+import { HealthMonitor, hasSound, type SensorHealth } from './health.ts'
 import type { SensorSource } from './SensorSource.ts'
 
 /**
@@ -39,7 +39,8 @@ export function detect(
           throw new Error(`音のサンプリング周波数が違う：入力 ${event.sampleRate}Hz、パイプライン ${pipeline.sampleRate}Hz`)
         }
         for (const samples of aligner.align(event.t, event.samples)) pipeline.pushAudio(samples).forEach(onTick)
-        health.onAudio(event.t + event.samples.length / event.sampleRate)
+        // 0 だけのかたまりは、届いていないとみなす（Android が裏に回ったアプリに渡す無音。health.ts）
+        if (hasSound(event.samples)) health.onAudio(event.t + event.samples.length / event.sampleRate)
         break
       case 'motion':
         pipeline.pushMotion(event).forEach(onTick)
