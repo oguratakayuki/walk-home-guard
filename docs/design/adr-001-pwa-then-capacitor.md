@@ -61,3 +61,4 @@ Capacitor は、Web で作ったアプリを WebView（アプリの中のブラ�
 - 開発中に実機で試すときは、Android と PC を USB でつなぎ、PC の Chrome の `chrome://inspect` でポートを転送する。スマホからは `localhost:5173` として開けるので、HTTPS の証明書を用意しなくても、マイクと加速度センサーを使える（ブラウザは `localhost` を安全な接続として扱う）。
 - 公開版は GitHub Pages に置く（自動で HTTPS になる）。
 - Capacitor に移るときは、最初に「画面オフで、WebView の中の TypeScript がどこまで動き続けるか」を小さく検証し、その結果をこの ADR の続き（別の ADR）に残す。
+  - 検証の結果は [ADR-004](adr-004-background-webview.md)。フォアグラウンドサービスだけでは WebView が約1分で止まり、WebView に「見えている」と思わせ続けることで動き続けた（2026-12-20）。
