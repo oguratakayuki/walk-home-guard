@@ -29,6 +29,8 @@ interface FakeOptions {
   stepHz?: number
   accelStd?: number
   gyroMean?: number
+  /** 速さ（km/h）。既定は「分からない」 */
+  speedKmh?: number
 }
 
 function tick(t: number, o: FakeOptions = {}): PipelineTick {
@@ -36,7 +38,13 @@ function tick(t: number, o: FakeOptions = {}): PipelineTick {
   return {
     t,
     motion: { t, stepHz: o.stepHz ?? 1.8, accelStd: o.accelStd ?? 0.5, gyroMean: o.gyroMean ?? 10 },
-    activity: { t, activity: o.activity ?? 'walk', inVehicle: o.inVehicle ?? false, riseAllowed: true },
+    activity: {
+      t,
+      activity: o.activity ?? 'walk',
+      inVehicle: o.inVehicle ?? false,
+      riseAllowed: true,
+      speedMps: o.speedKmh === undefined ? null : o.speedKmh / 3.6,
+    },
     alert: { t, level: o.level ?? 0, changed: o.changed ?? false, gated: o.gated ?? false },
   } as unknown as PipelineTick
 }
@@ -54,9 +62,19 @@ describe('ActivityLog：10秒ごとのまとめ', () => {
     for (let i = 0; i < 20; i++) log.push(tick(i * 0.5, i < 12 ? {} : { activity: 'still', stepHz: 0, accelStd: 0.05, gyroMean: 2 }))
     log.push(tick(10)) // 次の 10秒に入ったので、前の 10秒が1行になる
     const lines = log.toText().split('\n')
-    assert.equal(lines[3], 'S 09:00:00.0 12,0,8,0,0 1.80/1.80 0.50/0.50 10/10')
+    assert.equal(lines[3], 'S 09:00:00.0 12,0,8,0,0 1.80/1.80 0.50/0.50 10/10 -')
     // まだまとめていない途中の 10秒も、最後に1行入る
-    assert.equal(lines.at(-1), 'S 09:00:10.0 1,0,0,0,0 1.80/1.80 0.50/0.50 10/10')
+    assert.equal(lines.at(-1), 'S 09:00:10.0 1,0,0,0,0 1.80/1.80 0.50/0.50 10/10 -')
+  })
+})
+
+describe('ActivityLog：速さ（#82）', () => {
+  it('まとめの行に、分かった速さの中央値/最大（km/h）を書く。分からない 0.5秒は数えない', () => {
+    const log = new ActivityLog(START)
+    // 速さが分かるのは 4回（0・20・30・40 km/h）。残りの 16回は分からない
+    const speeds = [0, 20, 30, 40]
+    for (let i = 0; i < 20; i++) log.push(tick(i * 0.5, i < 4 ? { speedKmh: speeds[i] } : {}))
+    assert.ok(log.toText().endsWith(' 10/10 25/40'))
   })
 })
 
@@ -81,8 +99,8 @@ describe('ActivityLog：出来事', () => {
     assert.equal(lines[enter], 'E 09:00:15.0 乗り物の中とみなした')
     const details = lines.slice(enter - 20, enter)
     assert.ok(details.every((l) => l.startsWith('D ')))
-    assert.equal(details[0], 'D 09:00:05.5 乗 0.40 0.120 4.0')
-    assert.equal(details.at(-1), 'D 09:00:15.0 乗 0.40 0.120 4.0')
+    assert.equal(details[0], 'D 09:00:05.5 乗 0.40 0.120 4.0 -')
+    assert.equal(details.at(-1), 'D 09:00:15.0 乗 0.40 0.120 4.0 -')
   })
 
   it('降りた・休む・再開・レベルの変化・センサーの停止と復帰・押したボタンを、1行ずつ書く', () => {

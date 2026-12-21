@@ -10,14 +10,15 @@
  * 実際のデータでの確認は、記録モード（M4）で集めたデータで行う。
  */
 import { createGaussian, createRng } from '../core/random.ts'
-import type { MotionSample, Vec3 } from '../core/signals.ts'
+import type { MotionSample, SpeedSample, Vec3 } from '../core/signals.ts'
 import type { Label, Recording } from './SensorSource.ts'
 
 /**
- * 体の動き：止まっている／歩く／走る／電車に乗っている／バスに乗っている／もみ合う（つかまれて振りほどく）。
- * 電車・バス・もみ合いは、歩行のリズムがない動き。#56（歩いている間だけ警戒する）で、見分けられるかを確かめる
+ * 体の動き：止まっている／歩く／走る／電車に乗っている／バスに乗っている／もみ合う（つかまれて振りほどく）／
+ * スマホを手に持って立つ（手の震えで、止まっているより揺れる。#82）。
+ * 電車・バス・もみ合い・手に持って立つは、歩行のリズムがない動き。#56（歩いている間だけ警戒する）で、見分けられるかを確かめる
  */
-export type Gait = 'still' | 'walk' | 'run' | 'train' | 'bus' | 'struggle'
+export type Gait = 'still' | 'walk' | 'run' | 'train' | 'bus' | 'struggle' | 'handheld'
 
 /**
  * 周りの音：静か／街の雑音（車の走行音のような低い音）／叫び声／クラクション／
@@ -36,6 +37,11 @@ export interface Segment {
    * 電車の発車・ブレーキは 0.5〜1 m/s² くらい
    */
   longitudinal?: number
+  /**
+   * 移動の速さ（km/h）。指定した区間だけ、1秒ごとに速さを入れる（GPS。#82）。
+   * どの区間にも指定しなければ、速さのない（位置が取れない）データになる
+   */
+  speedKmh?: number
 }
 
 export interface SyntheticOptions {
@@ -109,6 +115,23 @@ export const SCENARIOS = {
     { durationSec: 60, gait: 'bus', sound: 'rumble' },
     { durationSec: 30, gait: 'walk', sound: 'street' },
   ],
+  /**
+   * バス停まで歩き、スマホを手に持って 2分待ってからバスに乗る。停留所で止まり、降りて歩く。速さ（GPS）つき（#82）。
+   * 実機では、バス待ちの手の震えが「乗り物らしい」と同じ揺れになり、乗り物の中と誤った。
+   * 速さがあれば、待っている間は乗り物の中にならず、乗っている間は上がらないでほしい
+   */
+  busWaitAndRide: [
+    { durationSec: 70, gait: 'walk', sound: 'street', speedKmh: 5 },
+    { durationSec: 120, gait: 'handheld', sound: 'street', speedKmh: 0 },
+    { durationSec: 15, gait: 'bus', sound: 'rumble', longitudinal: 1, speedKmh: 20 },
+    { durationSec: 60, gait: 'bus', sound: 'rumble', speedKmh: 35 },
+    { durationSec: 10, gait: 'bus', sound: 'rumble', longitudinal: -1.2, speedKmh: 15 },
+    { durationSec: 20, gait: 'still', sound: 'rumble', speedKmh: 0 },
+    { durationSec: 15, gait: 'bus', sound: 'rumble', longitudinal: 1, speedKmh: 20 },
+    { durationSec: 60, gait: 'bus', sound: 'rumble', speedKmh: 35 },
+    { durationSec: 10, gait: 'bus', sound: 'rumble', longitudinal: -1.2, speedKmh: 10 },
+    { durationSec: 40, gait: 'walk', sound: 'street', speedKmh: 4 },
+  ],
   /** 信号で立ち止まったところを、つかまれてもみ合い、叫ぶ。そのあと走って逃げる。Lv.2 まで上がってほしい（#56） */
   grabbedAfterStop: [
     { durationSec: 70, gait: 'walk', sound: 'street' },
@@ -143,6 +166,7 @@ export function synthesize(segments: Segment[], options: SyntheticOptions = {}):
   const durationSec = segments.reduce((sum, segment) => sum + segment.durationSec, 0)
   const audio = new Float32Array(Math.round(durationSec * sampleRate))
   const motion: MotionSample[] = []
+  const speed: SpeedSample[] = []
 
   // 歩行の位相は、区間をまたいでも途切れないように通しで持つ（急に位相が飛ぶと、ありえない加速度になる）
   let gaitPhase = 0
@@ -151,6 +175,10 @@ export function synthesize(segments: Segment[], options: SyntheticOptions = {}):
   for (const segment of segments) {
     const endSec = startSec + segment.durationSec
     fillAudio(audio, sampleRate, startSec, endSec, segment.sound, gaussian)
+    // 速さは 1秒ごと（整数の秒）。乱数を使わない（ほかのシナリオの値を変えないため）
+    if (segment.speedKmh !== undefined) {
+      for (let t = Math.ceil(startSec); t < endSec; t++) speed.push({ t, speedMps: segment.speedKmh / 3.6 })
+    }
 
     const first = Math.ceil(startSec * motionRateHz)
     for (let i = first; i / motionRateHz < endSec; i++) {
@@ -168,7 +196,10 @@ export function synthesize(segments: Segment[], options: SyntheticOptions = {}):
     startSec = endSec
   }
 
-  return { durationSec, sampleRate, audio, motion, labels: collectLabels(segments) }
+  const recording: Recording = { durationSec, sampleRate, audio, motion, labels: collectLabels(segments) }
+  // 速さのないシナリオは、これまでと同じ形のまま（speed を持たない）
+  if (speed.length > 0) recording.speed = speed
+  return recording
 }
 
 // ---- 動き ----
@@ -229,6 +260,7 @@ function motionSample(t: number, phase: number, gait: GaitParams, gaussian: () =
  * | 電車     | ゆっくりした横揺れ（約0.7Hz）と、細かい振動。発車・ブレーキで前後の加速度がかかる |
  * | バス     | 電車より大きな横揺れと振動。段差の衝撃（ときどき）と、曲がり角での回転 |
  * | もみ合い | 腕ごと振り回される、大きく不規則な加速度と回転（約3Hz までの成分）。リズムはない |
+ * | 手に持って立つ | ゆっくりした手の揺れと、細かい震え。実機のバス待ちの揺れ（0.10〜0.32 m/s²・回転 2〜13 度/秒）に合わせた |
  */
 interface IrregularParams {
   /** 横揺れの周波数（Hz）と大きさ（m/s²） */
@@ -248,9 +280,10 @@ interface IrregularParams {
   rotationNoise: number
 }
 
-const IRREGULAR_PARAMS: Record<'train' | 'bus' | 'struggle', IrregularParams> = {
+const IRREGULAR_PARAMS: Record<'train' | 'bus' | 'struggle' | 'handheld', IrregularParams> = {
   train: { rockHz: 0.7, rock: 0.3, vibration: 0.15, bumpRate: 0, bump: 0, turn: 2, jolt: 0, joltRotation: 0, rotationNoise: 1 },
   bus: { rockHz: 0.5, rock: 0.5, vibration: 0.3, bumpRate: 0.3, bump: 3, turn: 10, jolt: 0, joltRotation: 0, rotationNoise: 2 },
+  handheld: { rockHz: 0.3, rock: 0.15, vibration: 0.15, bumpRate: 0, bump: 0, turn: 4, jolt: 0, joltRotation: 0, rotationNoise: 2 },
   struggle: { rockHz: 0, rock: 0, vibration: 0.5, bumpRate: 0, bump: 0, turn: 0, jolt: 6, joltRotation: 120, rotationNoise: 10 },
 }
 

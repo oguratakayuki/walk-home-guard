@@ -2,8 +2,9 @@
  * 画面を消しても計測を続けるための仕組みを、オン・オフする（#14。ADR-004 の案 A）。
  *
  * アプリ版（Capacitor）の中でだけ動く。ブラウザ（PWA）では何もしない（画面を消すと止まる。ADR-001）。
- * 1. フォアグラウンドサービス（マイクの種類）：通知欄に「見守り中」を出し、Android にアプリを止めないよう頼む。
- *    これがないと、Android は裏に回ったアプリのマイクに 0 だけの音を渡す
+ * 1. フォアグラウンドサービス（マイクの種類。位置の許可があれば位置の種類も。#82）：通知欄に「見守り中」を出し、
+ *    Android にアプリを止めないよう頼む。これがないと、Android は裏に回ったアプリのマイクに 0 だけの音を渡し、
+ *    位置も届けなくなる
  * 2. WebView に「見えている」と思わせ続ける（android の KeepVisibleWebView）：これがないと、
  *    画面が消えて約1分で、WebView がページの JavaScript と音の処理を止める
  *
@@ -30,19 +31,22 @@ export function canKeepAlive(): boolean {
 }
 
 /**
- * 画面を消しても計測を続けるようにする。マイクの許可を得たあと（画面が見えている間）に呼ぶ。
- * Android 14 以降は、この順でないと、マイクの種類のフォアグラウンドサービスを始められない
+ * 画面を消しても計測を続けるようにする。マイクの許可（と位置の許可）を得たあと（画面が見えている間）に呼ぶ。
+ * Android 14 以降は、この順でないと、その種類のフォアグラウンドサービスを始められない。
+ * 位置の許可がないのに位置の種類で始めると失敗するので、許可があるときだけ足す
+ * @param options.location 位置の種類も足すか
  */
-export async function startKeepAlive(): Promise<void> {
+export async function startKeepAlive(options: { location: boolean }): Promise<void> {
   if (!canKeepAlive()) return
   // 通知を出す許可（Android 13 以降）。断られても、サービスは動く（通知が見えないだけ）
   await ForegroundService.requestPermissions()
   await ForegroundService.startForegroundService({
     id: NOTIFICATION_ID,
     title: '見守り中',
-    body: 'マイクと動きのセンサーで計測しています',
+    body: options.location ? 'マイク・動きのセンサー・位置の速さで計測しています' : 'マイクと動きのセンサーで計測しています',
     smallIcon: 'ic_stat_monitor',
-    serviceType: ServiceType.Microphone,
+    // 種類はビットの組み合わせ（マイク 128 ＋ 位置 8）。プラグインの型は1つの値なので、as で渡す
+    serviceType: options.location ? ((ServiceType.Microphone | ServiceType.Location) as ServiceType) : ServiceType.Microphone,
     silent: true,
   })
   await webViewVisibility.setKeepVisible({ enabled: true })

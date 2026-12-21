@@ -6,7 +6,7 @@
  * Ruby でいえば、同じメソッド（start / stop）を持つクラスを差し替えるダックタイピングを、
  * 型で約束したもの。
  */
-import type { MotionSample } from '../core/signals.ts'
+import type { MotionSample, SpeedSample } from '../core/signals.ts'
 
 /** 音のかたまり。マイクからは一定の長さ（例：1024 サンプル）ずつ届く */
 export interface AudioChunk {
@@ -20,6 +20,13 @@ export interface AudioChunk {
 
 export interface MotionEvent extends MotionSample {
   kind: 'motion'
+}
+
+/**
+ * 移動の速さ（GPS が直接はかった値。#82）。1秒ごとくらいに届く。緯度経度は持たない（ADR-003 の ①）
+ */
+export interface SpeedEvent extends SpeedSample {
+  kind: 'speed'
 }
 
 /**
@@ -38,7 +45,7 @@ export interface HeartbeatEvent {
  * `if (event.kind === 'audio')` と書くと、その中では TypeScript が event を AudioChunk として扱い、
  * event.samples を使えるようになる（型の絞り込み）。Ruby の case/in のパターンマッチに近い。
  */
-export type SensorEvent = AudioChunk | MotionEvent | HeartbeatEvent
+export type SensorEvent = AudioChunk | MotionEvent | SpeedEvent | HeartbeatEvent
 
 export type SensorListener = (event: SensorEvent) => void
 
@@ -72,5 +79,7 @@ export interface Recording {
   sampleRate: number
   audio: Float32Array
   motion: MotionSample[]
+  /** 移動の速さ（#82）。ないときは、位置が取れなかった場合と同じに扱う（動きだけで判定する） */
+  speed?: SpeedSample[]
   labels: Label[]
 }

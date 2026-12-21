@@ -50,7 +50,7 @@ npm run build    # 型チェックとビルド
 | パス | 内容 |
 |---|---|
 | `src/core/` | 信号処理・統計・警戒レベルの判定。ブラウザにも React にも依存しない純粋な計算（[決まり](src/core/README.md)） |
-| `src/sensors/` | 入力（SensorSource）。合成データ・再生・実機のマイクと加速度センサー（DeviceSource）。将来は BLE |
+| `src/sensors/` | 入力（SensorSource）。合成データ・再生・実機のマイクと加速度センサー・位置の速さ（DeviceSource）。将来は BLE |
 | `src/ui/` | 画面（React）。`analysis/` は解析ビュー |
 | `tests/` | テスト（`node --test`）。`unit/` は部品の仕様、`integration/` は機能の仕様、`architecture.test.ts` は設計の決まり |
 | `docs/design/` | 設計の判断（ADR） |

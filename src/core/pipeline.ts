@@ -5,6 +5,7 @@
  * pushAudio(samples) ─▶ 音の特徴量（0.5秒ごと）─┐
  *                                                ├─▶ 待ち合わせ ─▶ 特徴ベクトル ─▶ 異常スコア ─▶ 警戒レベル
  * pushMotion(sample) ─▶ 動きの特徴量（0.5秒ごと）┘
+ * pushSpeed(sample)  ─▶ 乗り物の中かどうかの判定（今の動きの見分け）にだけ使う
  * ```
  *
  * 音と動きの特徴量は、別々の呼び出しで出来上がる（音は 1024 サンプルごと、動きは約17ms ごとに届く）。
@@ -20,7 +21,7 @@ import { type AnomalyOptions, type AnomalyResult, AnomalyScorer } from './anomal
 import { type AudioFeatureOptions, type AudioFeatures, AudioFeatureExtractor } from './audioFeatures.ts'
 import { FEATURE_GROUPS, FEATURES, featureVector, UPPER_ONLY, VARIANCE_FLOOR } from './featureVector.ts'
 import { type MotionFeatureOptions, type MotionFeatures, MotionFeatureExtractor } from './motionFeatures.ts'
-import type { MotionSample } from './signals.ts'
+import type { MotionSample, SpeedSample } from './signals.ts'
 
 export interface PipelineOptions {
   audio?: AudioFeatureOptions
@@ -98,6 +99,14 @@ export class DetectionPipeline {
   /** 動きのサンプル（加速度・ジャイロ1回分）を渡す。返すものは pushAudio と同じ */
   pushMotion(sample: MotionSample): PipelineTick[] {
     return this.motionExtractor.push(sample).flatMap((f) => this.arrive(this.pendingMotion, f))
+  }
+
+  /**
+   * 移動の速さ（GPS）を渡す。乗り物の中かどうかの判定にだけ使う（#82）。判定の結果は返さない
+   * （次の pushAudio・pushMotion の判定から効く）
+   */
+  pushSpeed(sample: SpeedSample): void {
+    this.tracker.pushSpeed(sample)
   }
 
   /** 「誤検知なので解除」を押した。警戒レベルの状態機械にそのまま渡す */

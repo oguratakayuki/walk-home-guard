@@ -5,12 +5,26 @@
  * - 音のサンプリング周波数と、動きのセンサーの周波数（リスク R5、#32）
  * - 音・動きのセンサーが止まっていないか。AudioContext を自動で再開した回数
  * - 画面を消しても計測を続けられるか（アプリ版だけ。ADR-004）
+ * - 位置の速さが届いているか（#82）。緯度経度は出さない（持っていない）
  *
  * 値は DeviceSource が持っているものを、そのまま読む（0.5秒ごとの判定で、画面が描き直されるたびに新しくなる）。
  */
 import type { DeviceSource } from '../../sensors/DeviceSource.ts'
 import type { SensorHealth } from '../../sensors/health.ts'
+import type { LocationInfo } from '../../sensors/LocationSource.ts'
 import type { SettingValue } from '../../sensors/MicSource.ts'
+
+/** 位置の速さの状態を、画面の文にする */
+function locationText(info: LocationInfo): string {
+  if (info.status === 'pending') return 'マイクの許可のあとに、位置の許可を求めます'
+  if (info.status === 'denied') return '⚠️ 許可がない（動きだけで乗り物を判定）'
+  if (info.status === 'coarse') return '⚠️ おおよその位置だけ許可（速さが取れない。設定で「正確な位置情報」をオンに）'
+  if (info.status !== 'on') return `⚠️ ${info.status}`
+  if (info.count === 0) return '✅ 許可あり・まだ届いていない（屋内では時間がかかる）'
+  const speed = info.lastSpeedMps === null ? '速さなし' : `時速 ${(info.lastSpeedMps * 3.6).toFixed(1)} km`
+  const accuracy = info.lastAccuracyM === null ? '' : `・精度 ${Math.round(info.lastAccuracyM)} m`
+  return `✅ ${speed}${accuracy}（${info.count} 回、うち速さなし ${info.withoutSpeed} 回）`
+}
 
 /** 画面を消しても計測を続けられるかを、画面の文にする */
 function keepAliveText(state: string): string {
@@ -71,6 +85,10 @@ export function DevicePanel({ device, health }: { device: DeviceSource; health: 
             <td>{keepAliveText(device.keepAlive)}</td>
           </tr>
           <tr>
+            <th>位置の速さ</th>
+            <td>{locationText(device.location.info)}</td>
+          </tr>
+          <tr>
             <th>音の自動の再開</th>
             <td>{mic ? `${mic.resumeCount} 回` : '—'}</td>
           </tr>
@@ -78,6 +96,7 @@ export function DevicePanel({ device, health }: { device: DeviceSource; health: 
       </table>
       <p className="note">
         マイクの音は、この端末の中だけで数値にします。録音も送信もしません。
+        位置は速さだけを使い、緯度経度は受け取ったその場で捨てます（保存も送信もしません）。
         最初の約60秒は、普段の状態を覚える時間です。歩きながら試すと、スコアが動きます。
       </p>
     </section>

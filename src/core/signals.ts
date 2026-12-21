@@ -28,3 +28,16 @@ export interface MotionSample {
   accel: Vec3
   rotationRate: Vec3
 }
+
+/**
+ * 移動の速さの1回分（#82、ADR-003 の ①）。GPS の受信機が直接はかった速さ（ドップラー効果）で、
+ * 位置の差分から求めたものではない。緯度経度は持たない（受け取った場所で捨てる）。
+ *
+ * speedMps が null のときは、位置は届いたが速さが付いていなかった（取りかけの直後など）。
+ */
+export interface SpeedSample {
+  /** 計測を始めてからの時刻（秒） */
+  t: number
+  /** 速さ（m/s）。分からなければ null */
+  speedMps: number | null
+}

@@ -65,27 +65,33 @@ export class PlaybackSource implements SensorSource {
    */
   private *events(): Generator<SensorEvent> {
     const { audio, sampleRate, motion, durationSec } = this.recording
+    const speed = this.recording.speed ?? []
     let audioIndex = 0
     let motionIndex = 0
+    let speedIndex = 0
     let nextHeartbeat = 0
 
     while (true) {
       const audioT = audioIndex < audio.length ? audioIndex / sampleRate : Infinity
       const motionT = motionIndex < motion.length ? motion[motionIndex].t : Infinity
+      const speedT = speedIndex < speed.length ? speed[speedIndex].t : Infinity
       const heartbeatT = nextHeartbeat <= durationSec ? nextHeartbeat : Infinity
-      const t = Math.min(audioT, motionT, heartbeatT)
+      const t = Math.min(audioT, motionT, speedT, heartbeatT)
       if (t === Infinity) return
 
-      // 同じ時刻なら、ハートビート → 音 → 動き の順に流す
+      // 同じ時刻なら、ハートビート → 音 → 動き → 速さ の順に流す
       if (t === heartbeatT) {
         yield { kind: 'heartbeat', t }
         nextHeartbeat += this.heartbeatIntervalSec
       } else if (t === audioT) {
         yield this.audioChunk(audioIndex)
         audioIndex += this.chunkSize
-      } else {
+      } else if (t === motionT) {
         yield { kind: 'motion', ...motion[motionIndex] }
         motionIndex += 1
+      } else {
+        yield { kind: 'speed', ...speed[speedIndex] }
+        speedIndex += 1
       }
     }
   }

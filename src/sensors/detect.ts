@@ -46,6 +46,9 @@ export function detect(
         pipeline.pushMotion(event).forEach(onTick)
         health.onMotion(event.t)
         break
+      case 'speed':
+        pipeline.pushSpeed(event)
+        break
       case 'heartbeat': {
         const { changed, ...state } = health.check(event.t)
         if (changed) onHealth?.(state)

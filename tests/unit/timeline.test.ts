@@ -38,7 +38,7 @@ function tick(t: number, { level = 0, d2 = 5, gated = false, inVehicle = false }
     audio: { t } as AudioFeatures,
     motion: { t } as MotionFeatures,
     x: [1, 2],
-    activity: { t, activity: inVehicle ? 'vehicle' : 'walk', inVehicle, riseAllowed: !gated },
+    activity: { t, activity: inVehicle ? 'vehicle' : 'walk', inVehicle, riseAllowed: !gated, speedMps: null },
     anomaly: {
       t,
       calibrating,

@@ -27,11 +27,12 @@
         <!--
           フォアグラウンドサービス（通知欄に「計測中」を出し続け、Android にアプリを止めないよう頼む仕組み）。
           プラグイン @capawesome-team/capacitor-android-foreground-service のもの。
-          種類を microphone にすると、画面を消してもマイクを使い続けられる（Android 14 以降は種類の宣言が必須）。#25 で確かめる
+          種類を microphone にすると、画面を消してもマイクを使い続けられる（Android 14 以降は種類の宣言が必須）。#25 で確かめた。
+          location は、画面を消しても位置（速さ）を受け取り続けるため（#82）。位置の許可があるときだけ、この種類も付けて始める（keepAlive.ts）
         -->
         <service
             android:name="io.capawesome.capacitorjs.plugins.foregroundservice.AndroidForegroundService"
-            android:foregroundServiceType="microphone" />
+            android:foregroundServiceType="microphone|location" />
         <receiver android:name="io.capawesome.capacitorjs.plugins.foregroundservice.NotificationActionBroadcastReceiver" />
 
         <provider
@@ -54,6 +55,15 @@
     <!-- 画面を消しても計測を続けるためのフォアグラウンドサービス（マイクの種類） -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!--
+      位置（#82、ADR-003）。乗り物の中かどうかを、GPS が直接はかった速さで決める。緯度経度は判定に使わず、送らない。
+      速さには正確な位置（FINE）が要る。COARSE は、Android 12 以降で FINE を求めるときに一緒に宣言する決まり。
+      画面を消している間は、フォアグラウンドサービス（位置の種類）で受け取る。「常に許可」（ACCESS_BACKGROUND_LOCATION）は求めない
+    -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
     <!-- 通知欄に「計測中」を出す（Android 13 以降は許可が必要） -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />

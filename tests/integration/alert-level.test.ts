@@ -20,7 +20,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import type { AlertState } from '../../src/core/alertLevel.ts'
-import { type ScenarioName, synthesize } from '../../src/sensors/synthetic.ts'
+import { type ScenarioName, synthesize, synthesizeScenario } from '../../src/sensors/synthetic.ts'
 import { at, between, runRecording, runScenario } from './scenario.ts'
 
 /** シナリオを流して、0.5秒ごとの警戒レベルを返す。dismissAt を渡すと、その時刻に「解除」を押す */
@@ -112,5 +112,38 @@ describe('機能7：警戒レベル — 歩いて移動している間だけ上�
 
   it('立ち止まったところで、声を出さずにもみ合う（85秒）：2秒後に Lv.1（音がないので Lv.2 にはしない）', async () => {
     assert.deepEqual(changes(await levelsOf('silentStruggle')), ['62:0', '87:1'])
+  })
+})
+
+describe('機能7：警戒レベル — 位置の速さで、乗り物の中かどうかを決める（#82）', () => {
+  // busWaitAndRide：歩く（〜70秒）→ 手に持ってバスを待つ（〜190秒）→ バス（190〜380秒。停留所で止まる 275〜295秒）
+  // → 降りて歩く（380〜420秒）。速さ（GPS）は 1秒ごと
+  it('速さがあれば、バス待ち（手の震えが乗り物らしい揺れ）は乗り物の中にならず、上げられるまま', async () => {
+    const { ticks } = await runScenario('busWaitAndRide')
+    const waiting = between(ticks, 70, 189.5)
+    assert.ok(waiting.every((t) => !t.activity.inVehicle && !t.alert.gated))
+    // 手の震えは、0.5秒ごとの見分けでは「乗り物らしい」のまま（動きだけでは区別できない、の再現）
+    const vehicleLike = waiting.filter((t) => t.activity.activity === 'vehicle').length
+    assert.ok(vehicleLike / waiting.length > 0.9, `乗り物らしい ${vehicleLike}/${waiting.length}`)
+  })
+
+  it('速さがなければ（位置の許可がない）、同じバス待ちが乗り物の中になる（#82 より前の実機の誤り）', async () => {
+    const recording = synthesizeScenario('busWaitAndRide')
+    delete recording.speed
+    const { ticks } = await runRecording(recording)
+    // 待ち始めて 7秒（77秒）で、乗り物の中になる
+    assert.ok(between(ticks, 77, 189.5).every((t) => t.activity.inVehicle))
+  })
+
+  it('バスに乗っている間（停留所の停車も含む）は乗り物の中で、降りて 15秒歩くと出る。レベルはずっと Lv.0', async () => {
+    const { ticks, states } = await runScenario('busWaitAndRide')
+    assert.deepEqual(changes(states), ['62:0'])
+    const enter = ticks.find((t) => t.activity.inVehicle)!.t
+    const exit = ticks.find((t) => t.t > enter && !t.activity.inVehicle)!.t
+    // 190秒から時速 20km が 10秒。速さは同じ時刻の動きの判定のあとに届くので、効くのは次の 0.5秒から
+    assert.equal(enter, 200.5)
+    // 歩行のリズムが見え始めるのは 381秒（リズムを求める窓に、歩いた分がたまってから）。そこから 15秒
+    assert.equal(exit, 395.5)
+    assert.ok(between(ticks, 190.5, 395).every((t) => t.alert.gated)) // 速さが効くのは 190.5秒から
   })
 })

@@ -18,6 +18,7 @@
   "dependencies": {
     "@capacitor/android": "^9.2.0",
     "@capacitor/core": "^9.2.0",
+    "@capacitor/geolocation": "^9.0.1",
     "@capawesome-team/capacitor-android-foreground-service": "^9.0.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

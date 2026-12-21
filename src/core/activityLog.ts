@@ -5,7 +5,7 @@
  *
  * | 行 | 中身 | 1時間あたり |
  * |----|------|-------------|
- * | S  | 10秒ごとのまとめ：各動きの回数と、歩行のリズム・揺れ・回転の中央値と最大 | 360行 |
+ * | S  | 10秒ごとのまとめ：各動きの回数と、歩行のリズム・揺れ・回転・速さ（#82）の中央値と最大 | 360行 |
  * | E  | 出来事：乗り物の中とみなした・降りた、レベルの変化、上げるのを休む・再開、センサーの停止・復帰 | 数十行 |
  * | D  | 「乗り物の中とみなした」の直前 10秒の、0.5秒ごとの値 | 出来事ごとに 20行 |
  * | M  | PM が押した「今していること」 | 押した回数 |
@@ -113,8 +113,8 @@ export class ActivityLog {
   toText(): string {
     const header = [
       `# walk-home-guard 判定ログ（#80）計測開始 ${formatDate(this.startedAtMs)}${this.pruned ? `（${this.maxSec / 3600}時間より古い行は捨てた）` : ''}`,
-      '# S=10秒のまとめ：時刻 歩,走,止,乗,揉の回数 リズム中央/最大(歩/秒) 揺れ中央/最大(m/s²) 回転中央/最大(度/秒)',
-      '# D=乗り物とみなす直前：時刻 動き リズム 揺れ 回転 ／ E=出来事 ／ M=今していること（押したもの）',
+      '# S=10秒のまとめ：時刻 歩,走,止,乗,揉の回数 リズム中央/最大(歩/秒) 揺れ中央/最大(m/s²) 回転中央/最大(度/秒) 速さ中央/最大(km/h、-=なし)',
+      '# D=乗り物とみなす直前：時刻 動き リズム 揺れ 回転 速さ ／ E=出来事 ／ M=今していること（押したもの）',
     ]
     const pending = this.bucket.length > 0 ? [this.summaryLine(this.bucket)] : []
     // 時刻の順に並べる。まとめの行は 10秒が終わってから作るので、その間の出来事・ボタンより後に入っている。
@@ -155,7 +155,7 @@ export class ActivityLog {
       )} ${stat(
         ticks.map((tick) => tick.motion.gyroMean),
         0,
-      )}`,
+      )} ${speedStat(ticks)}`,
     }
   }
 
@@ -185,7 +185,19 @@ export class ActivityLog {
 
 function detailText(tick: PipelineTick): string {
   const m = tick.motion
-  return `${ACTIVITY_SHORT[tick.activity.activity]} ${m.stepHz.toFixed(2)} ${m.accelStd.toFixed(3)} ${m.gyroMean.toFixed(1)}`
+  return `${ACTIVITY_SHORT[tick.activity.activity]} ${m.stepHz.toFixed(2)} ${m.accelStd.toFixed(3)} ${m.gyroMean.toFixed(1)} ${kmh(tick.activity.speedMps)}`
+}
+
+/** 速さ（m/s）を km/h の整数で。分からなければ - */
+function kmh(mps: number | null): string {
+  return mps === null ? '-' : String(Math.round(mps * 3.6))
+}
+
+/** 10秒の速さの中央値/最大（km/h）。分かった速さが1つもなければ - */
+function speedStat(ticks: PipelineTick[]): string {
+  // flatMap で null を除きながら取り出す。Ruby の filter_map
+  const known = ticks.flatMap((tick) => (tick.activity.speedMps === null ? [] : [tick.activity.speedMps]))
+  return known.length === 0 ? '-' : `${kmh(median(known))}/${kmh(Math.max(...known))}`
 }
 
 function median(values: number[]): number {

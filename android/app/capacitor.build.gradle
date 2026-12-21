@@ -8,6 +8,7 @@ android {
 }
 
 dependencies {
+    implementation project(':capacitor-geolocation')
     implementation project(':capawesome-team-capacitor-android-foreground-service')
 
 }
