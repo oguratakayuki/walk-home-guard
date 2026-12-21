@@ -20,6 +20,7 @@ import { TickDetail } from './TickDetail.tsx'
 import { FEATURE_LABELS, SCENARIO_LABELS } from './labels.ts'
 import { buildEvents, describeEvent, featureSeries, labelReactions, levelSeries, SCORE_LINES, SCORE_RANGE, scoreSeries } from './timeline.ts'
 import { DevicePanel } from './DevicePanel.tsx'
+import { LogPanel } from './LogPanel.tsx'
 import { type ReplayInput, useReplay } from './useReplay.ts'
 
 /** 速さの選択肢。Infinity は待たずに一気に計算する */
@@ -51,7 +52,7 @@ export function AnalysisView() {
   const [speed, setSpeed] = useState(10)
   const [featureIndex, setFeatureIndex] = useState(0)
   const [cursorT, setCursorT] = useState<number | null>(null)
-  const { status, recording, device, health, error, ticks, play, stop } = useReplay()
+  const { status, recording, device, health, log, error, ticks, play, stop } = useReplay()
 
   // useMemo は、[] の中の値が変わったときだけ計算し直す（描き直しのたびに全部を作り直さない）。
   // Ruby の @series ||= ... に近いが、ticks が変われば作り直す
@@ -126,6 +127,7 @@ export function AnalysisView() {
       </p>
 
       {device && <DevicePanel device={device} health={health} />}
+      {log && <LogPanel log={log} nowT={lastT} />}
 
       {reactions.length > 0 && (
         <ul className="reactions">

@@ -8,6 +8,7 @@
  * Rails でいえば、コントローラのインスタンス変数に近いが、値が変わると画面が自動で描き直される。
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { ActivityLog } from '../../core/activityLog.ts'
 import { DetectionPipeline, type PipelineTick } from '../../core/pipeline.ts'
 import { detect } from '../../sensors/detect.ts'
 import { DeviceSource } from '../../sensors/DeviceSource.ts'
@@ -29,6 +30,8 @@ export interface Replay {
   device: DeviceSource | null
   /** 音・動きのセンサーが止まっていないか。まだ確かめていなければ null */
   health: SensorHealth | null
+  /** 判定ログ（#80）。実機のときだけ。シナリオのときは null */
+  log: ActivityLog | null
   /** 始められなかった理由（マイクの許可がない など） */
   error: string | null
   /** これまでに出た判定の結果（古い順） */
@@ -44,6 +47,7 @@ export function useReplay(): Replay {
   const [device, setDevice] = useState<DeviceSource | null>(null)
   const [health, setHealth] = useState<SensorHealth | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [log, setLog] = useState<ActivityLog | null>(null)
   const [ticks, setTicks] = useState<PipelineTick[]>([])
   // useRef は、描き直しをまたいで値を覚えておく箱（.current）。値を変えても描き直しは起きない。
   // 再生中の入力を止めるために、今の入力を覚えておく
@@ -71,7 +75,7 @@ export function useReplay(): Replay {
     setError(null)
 
     /** 入力を流し、結果を集める。シナリオでも実機でも同じ */
-    const consume = async (source: SensorSource, pipeline: DetectionPipeline) => {
+    const consume = async (source: SensorSource, pipeline: DetectionPipeline, activityLog: ActivityLog | null) => {
       sourceRef.current = source
       setStatus('playing')
       // 0.5秒ごとに setTicks すると、10倍速では 1秒に 20回描き直す。結果はいったん配列にため、
@@ -88,9 +92,13 @@ export function useReplay(): Replay {
           pipeline,
           (tick) => {
             collected.push(tick)
+            activityLog?.push(tick) // `?.` は、null なら呼ばない（Ruby の &.）
             if (frame === 0) frame = requestAnimationFrame(flush)
           },
-          (h) => isCurrent() && setHealth(h),
+          (h) => {
+            activityLog?.health(h)
+            if (isCurrent()) setHealth(h)
+          },
         )
         if (isCurrent()) setStatus((s) => (s === 'stopped' ? s : 'done'))
       } catch (e) {
@@ -108,25 +116,28 @@ export function useReplay(): Replay {
     if (input === 'device') {
       // 実機：ボタンを押した直後に始める（setTimeout を挟むと、ブラウザが音を始めさせないことがある）
       const source = new DeviceSource()
+      const activityLog = new ActivityLog(Date.now())
       setRecording(null)
       setDevice(source)
-      void consume(source, new DetectionPipeline(source.sampleRate))
+      setLog(activityLog)
+      void consume(source, new DetectionPipeline(source.sampleRate), activityLog)
       return
     }
 
     // 合成（数百万サンプル）と「一気に計算」は、画面を止めてしまう。先に「準備中」を描かせるため、
     // setTimeout で一度ブラウザに順番を返してから始める
     setDevice(null)
+    setLog(null)
     setTimeout(() => {
       if (!isCurrent() || stoppedRunRef.current === runId) return
       const rec = synthesizeScenario(input)
       setRecording(rec)
-      void consume(new PlaybackSource(input, rec, { speed }), new DetectionPipeline(rec.sampleRate))
+      void consume(new PlaybackSource(input, rec, { speed }), new DetectionPipeline(rec.sampleRate), null)
     }, 30)
   }, [])
 
   // 画面を離れる（部品が消える）ときに、再生を止める。useEffect が返す関数は、後片付けとして呼ばれる
   useEffect(() => stop, [stop])
 
-  return { status, recording, device, health, error, ticks, play, stop }
+  return { status, recording, device, health, log, error, ticks, play, stop }
 }
