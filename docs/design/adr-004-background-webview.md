@@ -5,8 +5,6 @@
 | 状態 | 採用（2026-12-20） |
 | 関連 | [Issue #25](https://github.com/oguratakayuki/walk-home-guard/issues/25)・[ADR-001](adr-001-pwa-then-capacitor.md) の続き・試験の手順と記録は [docs/pm/spike-25-background.md](../pm/spike-25-background.md) |
 
-（ADR-003 は位置の履歴の扱い（#58）に予約している）
-
 ## 状況
 
 - 「画面を消しても、マイクで計測し続ける」は必須の要件（PM 2026-12-19）。ポケットに入れたまま見守れないと、このアプリは使えない。満たせないなら、アプリ全体の構成を変える。

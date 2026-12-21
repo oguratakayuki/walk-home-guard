@@ -67,5 +67,6 @@ npm run build    # 型チェックとビルド
 
 - [ADR-001：MVP は Android 向けの PWA で作り、画面オフでの見守りは Capacitor で対応する](docs/design/adr-001-pwa-then-capacitor.md)
 - [ADR-002：入力の形（SensorSource）と、録った・合成したデータの再生](docs/design/adr-002-sensor-source.md)
+- [ADR-003：位置は「見守り中の速さ」と「移動の履歴」の2つに分けて使い、履歴は端末の中に 8週間だけ置く](docs/design/adr-003-location-history.md)
 - [ADR-004：画面を消しても計測を続けるため、Capacitor の WebView に「見えている」と思わせ続ける](docs/design/adr-004-background-webview.md)
 - [ADR-005：実機の音と動きを、1つの時計にそろえ、途切れは「データなし」として埋める](docs/design/adr-005-live-input-timing.md)
