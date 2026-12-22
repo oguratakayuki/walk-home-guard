@@ -70,8 +70,9 @@ describe('ActivityTracker：歩いたあとの猶予（2分）', () => {
       [150, 'still'],
       [1, 'walk'],
     ])
-    assert.equal(states.find((s) => s.t === 149.5)!.riseAllowed, true) // 最後に歩いた 29.5秒から 120秒
-    assert.equal(states.find((s) => s.t === 150)!.riseAllowed, false)
+    // 最後に歩いた 29.5秒のあと、リズムの取りこぼしとして 1.5秒（31秒まで）は「歩く」のまま（#83）。そこから 120秒
+    assert.equal(states.find((s) => s.t === 151)!.riseAllowed, true)
+    assert.equal(states.find((s) => s.t === 151.5)!.riseAllowed, false)
     assert.equal(states.at(-1)!.riseAllowed, true)
   })
 
@@ -88,10 +89,11 @@ describe('ActivityTracker：乗り物の中', () => {
       [30, 'walk'],
       [20, 'vehicle'],
     ])
-    const riding = states.filter((s) => s.t >= 30)
+    // 乗った直後の 1.5秒（30〜31秒）は、リズムの取りこぼしとして「歩く」のまま保つ（#83）
+    const riding = states.filter((s) => s.t >= 31.5)
     assert.ok(riding.every((s) => !s.riseAllowed))
-    assert.equal(states.find((s) => s.t === 34.5)!.inVehicle, false)
-    assert.equal(states.find((s) => s.t === 36)!.inVehicle, true) // 直近 10秒（20件）のうち 12件（6割）
+    assert.equal(states.find((s) => s.t === 36.5)!.inVehicle, false)
+    assert.equal(states.find((s) => s.t === 37)!.inVehicle, true) // 直近 10秒（20件）のうち 12件（6割）
   })
 
   it('乗り物の中で停車して止まっても、段差で一瞬「歩く」に見えても、乗り物の中のまま', () => {
@@ -256,5 +258,40 @@ describe('ActivityTracker：速さが分かるとき（#82）', () => {
     tracker.pushSpeed({ t: 0, speedMps: 1 })
     tracker.pushSpeed({ t: 1, speedMps: null })
     assert.equal(tracker.push(features(1, 'still')).speedMps, 1)
+  })
+})
+
+/**
+ * [リズムの取りこぼしを保つ]（#83）
+ * 実機では、歩いている途中の 0.5秒が、ときどきリズムなしになり、揺れが大きいので「もみ合い」に見えた。
+ * 歩く・走るのあと 1.5秒は、同じ動きのまま保つ。立ち止まってからのもみ合いは、遅らせずに見つける。
+ */
+describe('ActivityTracker：リズムの取りこぼし（#83）', () => {
+  it('歩いている途中に 1.5秒までリズムがなくても（揺れが大きくても）、「歩く」のまま', () => {
+    const states = run(new ActivityTracker(), [
+      [10, 'walk'],
+      [1.5, 'struggle'],
+      [10, 'walk'],
+    ])
+    assert.ok(states.every((s) => s.activity === 'walk'))
+  })
+
+  it('リズムのない状態が 1.5秒を超えたら、もみ合いになる（歩いている最中につかまれた場面）', () => {
+    const states = run(new ActivityTracker(), [
+      [10, 'walk'],
+      [5, 'struggle'],
+    ])
+    assert.equal(states.find((s) => s.t === 11)!.activity, 'walk') // 最後に歩いた 9.5秒から 1.5秒
+    assert.equal(states.find((s) => s.t === 11.5)!.activity, 'struggle')
+  })
+
+  it('立ち止まってから（2秒以上リズムがない）つかまれたら、すぐにもみ合いになる', () => {
+    const states = run(new ActivityTracker(), [
+      [10, 'walk'],
+      [20, 'still'],
+      [5, 'struggle'],
+    ])
+    assert.equal(states.find((s) => s.t === 30)!.activity, 'struggle')
+    assert.equal(states.find((s) => s.t === 30)!.riseAllowed, true)
   })
 })

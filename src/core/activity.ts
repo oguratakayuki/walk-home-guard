@@ -13,6 +13,8 @@
  * | struggle   | リズムがなく、揺れが 1.5 m/s² 以上か、回転が 60度/秒 以上 | 揺れ 4〜6・回転 160〜200 |
  * | vehicle    | それ以外（揺れはあるが、歩行のリズムがない）            | 電車 0.11〜0.14・バス 0.22〜0.78 |
  *
+ * ActivityTracker では、歩く・走るのあと 1.5秒は、リズムを取りこぼしても同じ動きとみなす（#83。holdRhythm）。
+ *
  * 乗り物の中（inVehicle）は、移動の速さ（GPS。#82・ADR-003）が分かっていれば速さで、分からなければ動きで決める。
  *
  * | 速さ | 入る | 出る |
@@ -44,6 +46,8 @@ import type { SpeedSample } from './signals.ts'
 export type Activity = 'walk' | 'run' | 'still' | 'vehicle' | 'struggle'
 
 export interface ActivityOptions {
+  /** 歩く・走るのあと、リズムを取りこぼしても、その動きのまま保つ時間（秒）。既定 1.5 */
+  rhythmHoldSec?: number
   /** 歩いた・走った・もみ合ったあと、レベルを上げてよい時間（秒）。既定 120 */
   onFootGraceSec?: number
   /** 「乗り物の中」とみなすのに見る時間（秒）。既定 10 */
@@ -100,6 +104,7 @@ export function classifyActivity(m: MotionFeatures): Activity {
 }
 
 export class ActivityTracker {
+  private readonly rhythmHoldSec: number
   private readonly onFootGraceSec: number
   private readonly vehicleWindowSec: number
   private readonly vehicleFraction: number
@@ -115,6 +120,8 @@ export class ActivityTracker {
   private inVehicle = false
   /** 続けて歩く・走っている時間の始まり（歩いていなければ null） */
   private walkingSince: number | null = null
+  /** 最後に、リズムのある（歩く・走る）0.5秒だった時刻と、その動き */
+  private lastRhythm: { t: number; activity: Activity } | null = null
   /** 最後に歩いた・走った・もみ合った時刻 */
   private lastOnFootT = -Infinity
   /** 直近 vehicleWindowSec 秒の、時刻と「乗り物らしい」か */
@@ -129,6 +136,7 @@ export class ActivityTracker {
   private slowSince: number | null = null
 
   constructor(options: ActivityOptions = {}) {
+    this.rhythmHoldSec = options.rhythmHoldSec ?? 1.5
     this.onFootGraceSec = options.onFootGraceSec ?? 120
     this.vehicleWindowSec = options.vehicleWindowSec ?? 10
     this.vehicleFraction = options.vehicleFraction ?? 0.6
@@ -155,7 +163,7 @@ export class ActivityTracker {
 
   /** 0.5秒ごとの動きの特徴量を渡し、今の動きと、レベルを上げてよいかを返す */
   push(m: MotionFeatures): ActivityState {
-    const activity = classifyActivity(m)
+    const activity = this.holdRhythm(m.t, classifyActivity(m))
     const onFoot = activity === 'walk' || activity === 'run'
     if (onFoot || activity === 'struggle') this.lastOnFootT = m.t
     // ??= は「null なら入れる」。Ruby の ||= と同じ（ただし false・0 は null ではないので入れない）
@@ -178,6 +186,21 @@ export class ActivityTracker {
     const onFootRecently = m.t - this.lastOnFootT <= this.onFootGraceSec
     const riseAllowed = activity === 'struggle' || (onFootRecently && !this.inVehicle && !movingByVehicle)
     return { t: m.t, activity, inVehicle: this.inVehicle, riseAllowed, speedMps: speed }
+  }
+
+  /**
+   * 歩く・走るのあと rhythmHoldSec 秒は、リズムを取りこぼしても同じ動きとみなす（#83）。
+   * 実機では、歩いている途中の 0.5秒が、ときどきリズムなしになり、揺れが大きいので「もみ合い」に見えた。
+   * 歩いている最中につかまれた場合は、もみ合いと分かるのが最大 1.5秒遅れる。立ち止まっているところをつかまれる
+   * 場面（いちばん多い想定。#56）は、直前にリズムがないので遅れない
+   */
+  private holdRhythm(t: number, raw: Activity): Activity {
+    if (raw === 'walk' || raw === 'run') {
+      this.lastRhythm = { t, activity: raw }
+      return raw
+    }
+    if (this.lastRhythm !== null && t - this.lastRhythm.t <= this.rhythmHoldSec) return this.lastRhythm.activity
+    return raw
   }
 
   /** 直近 speedStaleSec 秒以内の速さ。なければ null */

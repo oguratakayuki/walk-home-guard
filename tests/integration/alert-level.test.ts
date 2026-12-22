@@ -131,8 +131,8 @@ describe('機能7：警戒レベル — 位置の速さで、乗り物の中か�
     const recording = synthesizeScenario('busWaitAndRide')
     delete recording.speed
     const { ticks } = await runRecording(recording)
-    // 待ち始めて 7秒（77秒）で、乗り物の中になる
-    assert.ok(between(ticks, 77, 189.5).every((t) => t.activity.inVehicle))
+    // 待ち始めて 8.5秒（78.5秒）で、乗り物の中になる（歩き終わりの 1.5秒は「歩く」のまま保つ。#83）
+    assert.ok(between(ticks, 78.5, 189.5).every((t) => t.activity.inVehicle))
   })
 
   it('バスに乗っている間（停留所の停車も含む）は乗り物の中で、降りて 15秒のうち 7割歩くと出る。レベルはずっと Lv.0', async () => {
@@ -146,5 +146,22 @@ describe('機能7：警戒レベル — 位置の速さで、乗り物の中か�
     // 直近 15秒（380〜394.5秒）の 30件のうち 27件が歩く＝9割で、7割を超える
     assert.equal(exit, 394.5)
     assert.ok(between(ticks, 190.5, 394).every((t) => t.alert.gated)) // 速さが効くのは 190.5秒から
+  })
+})
+
+/**
+ * [ポケット・バッグの中で歩く]（#83）
+ * 実機（2026-12-22）では、ポケット・バッグの中で歩くと、左右の足の揺れの違いでリズムが半分に見え、
+ * 揺れ（4〜5 m/s²）・回転（70〜90 度/秒）が大きいので、歩いているのに「もみ合い」と判定された（10秒に最大 18回）。
+ * もみ合いは、乗り物の中でも上げるのを再開させ、乗り物から降りたかの判定（#82）も遅らせる。
+ * 合成の「ポケットで歩く」（揺れ・回転を実機の値に合わせた）を流して、歩いている間に「もみ合い」が出ないことを担保する。
+ */
+describe('機能7：警戒レベル — ポケット・バッグの中で歩く（#83）', () => {
+  it('ポケットで歩き続けても、「もみ合い」と判定せず、ずっと Lv.0', async () => {
+    const { ticks, states } = await runRecording(synthesize([{ durationSec: 180, gait: 'pocketWalk', sound: 'street' }]))
+    // 窓が埋まる最初の 2秒を除く
+    const struggles = between(ticks, 2.5, 180).filter((t) => t.activity.activity === 'struggle')
+    assert.deepEqual(struggles.map((t) => t.t), [])
+    assert.deepEqual(changes(states), ['62:0'])
   })
 })

@@ -46,6 +46,17 @@ const JERK_SPAN_SEC = 0.1
 /** 歩行のリズムとして探す範囲（Hz）。ゆっくり歩く 1Hz から、速く走る 3.5Hz まで */
 const STEP_MIN_HZ = 1
 const STEP_MAX_HZ = 3.5
+/**
+ * 2歩ぶんの周期（左右の足で1往復）として探す下限（Hz）。1.6歩/秒（ゆっくり歩く）の半分。
+ * これより長い周期は、窓（2秒）の中で重なる部分が短く、雑音で山ができやすい。
+ * スマホをポケット・バッグに入れると、左右の足で揺れ方が違い、2歩ぶんの山のほうが高くなる（#83）
+ */
+const STRIDE_MIN_HZ = 0.8
+/**
+ * 2歩ぶんの山の半分の位置に、これ以上の自己相関の山があれば、半分を1歩とする（#83）。
+ * 0 より上にすると、雑音でたまたまできた山を拾い、止まっている・バスの中で「歩く」が出た（合成データ）
+ */
+const MIN_HALF_STRENGTH = 0.25
 /** 自己相関の山がこれより低ければ「リズムがない（歩いていない）」とみなし、stepHz を 0 にする */
 const MIN_STEP_STRENGTH = 0.5
 /** ピッチ角を求めるとき、加速度を平均する長さ（秒）。歩く揺れをならして、重力の向きだけを取り出す */
@@ -194,12 +205,19 @@ function jerkMax(accel: Vec3[]): number {
  * 周期の2倍・3倍のずらし幅でも山ができる（2歩ずらしても同じ形）。いちばん高い山を選ぶと、
  * 雑音のぐあいで2倍の山を選び、リズムが半分に見えることがある。
  * そこで、いちばん高い山の 9割以上の高さがある山のうち、ずらし幅が最も小さいものを選ぶ。
+ *
+ * それでも、スマホをポケット・バッグに入れて歩くと、左右の足で揺れ方が違うため、1歩ぶんの山が
+ * 2歩ぶんの山の 9割に届かないことがある（実機 2026-12-22：歩いている間のリズムの中央値が 1.02歩/秒）。
+ * そこで、2歩ぶんの周期（0.8Hz まで）も探し、選んだ山のちょうど半分のずらし幅にも、はっきりした山
+ * （自己相関 0.25 以上）があれば、その半分を1歩の周期とする。
+ * 半分に山がなければ、1Hz 未満の山は歩行として扱わない（電車の横揺れ 約0.7Hz などを、歩行と取り違えないため）。
  */
 function stepRhythm(accelNorm: number[]): { stepHz: number; stepStrength: number } {
   const m = mean(accelNorm)
   const x = accelNorm.map((v) => v - m)
   const minLag = Math.floor(GRID_HZ / STEP_MAX_HZ)
-  const maxLag = Math.min(Math.ceil(GRID_HZ / STEP_MIN_HZ), x.length - 2)
+  const maxLag = Math.min(Math.ceil(GRID_HZ / STRIDE_MIN_HZ), x.length - 2)
+  const maxStepLag = Math.ceil(GRID_HZ / STEP_MIN_HZ)
 
   // r[L]：ずらし幅 L の自己相関。山の左右の値も使うので、範囲の1つ外まで求める
   const r = new Map<number, number>()
@@ -220,8 +238,12 @@ function stepRhythm(accelNorm: number[]): { stepHz: number; stepStrength: number
   // 下の find が何も見つけられず、NaN になる（#56 の合成データ「もみ合い」で見つかった）
   if (highest < MIN_STEP_STRENGTH) return { stepHz: 0, stepStrength: Math.max(0, highest) }
   // find は条件に合う最初の要素。peaks はずらし幅の小さい順なので、最も短い周期の山になる。Ruby の find / detect
-  const lag = peaks.find((p) => at(p) >= 0.9 * highest)!
-  const stepStrength = at(lag)
+  const chosen = peaks.find((p) => at(p) >= 0.9 * highest)!
+  const stepStrength = at(chosen)
+  // 選んだ山の半分のずらし幅（±2点）にも、はっきりした山があれば、選んだのは2歩ぶん。半分を1歩とする
+  const half = peaks.find((p) => Math.abs(p - chosen / 2) <= 2 && at(p) >= MIN_HALF_STRENGTH)
+  const lag = half ?? chosen
+  if (lag > maxStepLag) return { stepHz: 0, stepStrength }
 
   // 格子の間隔（1/50秒）より細かく山の位置を求める：山とその左右の3点を通る放物線の頂点
   // （1.8Hz の歩行は 27.8 点ごとなので、整数の位置だけだと 1.79Hz か 1.85Hz になってしまう）

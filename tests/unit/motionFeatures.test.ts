@@ -135,6 +135,29 @@ describe('MotionFeatureExtractor：歩行のリズム', () => {
     const features = extractAll(measure(20, { accel: bounce(2.8, 2) }))
     for (const f of features) assert.ok(Math.abs(f.stepHz - 2.8) < 0.03, `${f.t}: ${f.stepHz}`)
   })
+
+  /**
+   * [ポケット・バッグの中で歩く]（#83）
+   * 左右の足で揺れ方が違うと、1歩ぶんの山が低くなり、2歩ぶんの山のほうが高くなる。
+   * 実機（2026-12-22）では、歩いている間のリズムが半分（約1歩/秒）や 0 に見え、「もみ合い」と判定された。
+   * 1歩の揺れ（1.8Hz）に、2歩ぶんの揺れ（0.9Hz）を 7割の大きさで足した波で、1歩のリズムが求まることを担保する。
+   */
+  it('左右の足で揺れが違っても（2歩ぶんの山のほうが高い）、1歩のリズム（1.8Hz）を選ぶ', () => {
+    const limp = (t: number) => {
+      const g = gravityAt(60)
+      const up = 2 * (Math.sin(2 * Math.PI * 1.8 * t) + 0.7 * Math.sin(Math.PI * 1.8 * t))
+      return { x: g.x, y: g.y * (1 + up / G), z: g.z * (1 + up / G) }
+    }
+    const features = extractAll(measure(10, { accel: limp }))
+    // 半分の位置の山は、2歩ぶんの揺れが重なって左右が非対称になるので、位置の求め方の誤差が少し大きい（最大 約0.06Hz）。
+    // 歩く（1.2〜2.4Hz）か走る（2.4Hz 以上）かを分けるには十分
+    for (const f of features) assert.ok(Math.abs(f.stepHz - 1.8) < 0.1, `${f.t}: ${f.stepHz}`)
+  })
+
+  it('1Hz より遅い揺れだけ（電車の横揺れ 約0.8Hz など）は、半分の位置に山がないので、歩行のリズムにしない', () => {
+    const features = extractAll(measure(10, { accel: bounce(0.85, 1) }))
+    for (const f of features) assert.equal(f.stepHz, 0, `${f.t}: ${f.stepHz}`)
+  })
 })
 
 describe('MotionFeatureExtractor：センサーの周波数・届く間隔によらない（リスク R5）', () => {

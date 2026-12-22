@@ -15,10 +15,11 @@ import type { Label, Recording } from './SensorSource.ts'
 
 /**
  * 体の動き：止まっている／歩く／走る／電車に乗っている／バスに乗っている／もみ合う（つかまれて振りほどく）／
- * スマホを手に持って立つ（手の震えで、止まっているより揺れる。#82）。
+ * スマホを手に持って立つ（手の震えで、止まっているより揺れる。#82）／
+ * スマホをポケット・バッグに入れて歩く（左右の足で揺れ方が違い、揺れも回転も大きい。#83）。
  * 電車・バス・もみ合い・手に持って立つは、歩行のリズムがない動き。#56（歩いている間だけ警戒する）で、見分けられるかを確かめる
  */
-export type Gait = 'still' | 'walk' | 'run' | 'train' | 'bus' | 'struggle' | 'handheld'
+export type Gait = 'still' | 'walk' | 'run' | 'pocketWalk' | 'train' | 'bus' | 'struggle' | 'handheld'
 
 /**
  * 周りの音：静か／街の雑音（車の走行音のような低い音）／叫び声／クラクション／
@@ -183,7 +184,7 @@ export function synthesize(segments: Segment[], options: SyntheticOptions = {}):
     const first = Math.ceil(startSec * motionRateHz)
     for (let i = first; i / motionRateHz < endSec; i++) {
       const t = i / motionRateHz
-      if (segment.gait === 'still' || segment.gait === 'walk' || segment.gait === 'run') {
+      if (segment.gait === 'still' || segment.gait === 'walk' || segment.gait === 'run' || segment.gait === 'pocketWalk') {
         const gait = GAIT_PARAMS[segment.gait]
         gaitPhase += (2 * Math.PI * gait.stepHz) / motionRateHz
         motion.push(motionSample(t, gaitPhase, gait, gaussian))
@@ -217,12 +218,19 @@ interface GaitParams {
   accelNoise: number
   /** 回転の雑音の標準偏差（度/秒） */
   rotationNoise: number
+  /**
+   * 左右の足の揺れの違い（上下の揺れに対する、2歩ぶんの周期の揺れの割合）。既定 0（手に持って歩く）。
+   * ポケット・バッグでは、片方の足の側で大きく揺れる。実機（2026-12-22）では、歩行のリズムが半分に見えた
+   */
+  asymmetry?: number
 }
 
-const GAIT_PARAMS: Record<'still' | 'walk' | 'run', GaitParams> = {
+const GAIT_PARAMS: Record<'still' | 'walk' | 'run' | 'pocketWalk', GaitParams> = {
   still: { stepHz: 0, bounce: 0, sway: 0, turn: 0, accelNoise: 0.05, rotationNoise: 0.5 },
   walk: { stepHz: 1.8, bounce: 2, sway: 0.7, turn: 15, accelNoise: 0.3, rotationNoise: 3 },
   run: { stepHz: 2.8, bounce: 7, sway: 2, turn: 50, accelNoise: 1, rotationNoise: 10 },
+  // 実機のポケット・バッグの歩行（揺れの中央 4〜5 m/s²・回転 70〜90 度/秒）に合わせた値
+  pocketWalk: { stepHz: 1.9, bounce: 4.5, sway: 1.5, turn: 110, accelNoise: 0.6, rotationNoise: 8, asymmetry: 0.7 },
 }
 
 /** 重力加速度（m/s²） */
@@ -233,7 +241,8 @@ const GRAVITY: Vec3 = { x: 0, y: G * Math.sin(HOLD_ANGLE_RAD), z: G * Math.cos(H
 
 function motionSample(t: number, phase: number, gait: GaitParams, gaussian: () => number): MotionSample {
   // 上下の揺れは、重力と同じ向きに足す。左右の揺れは x 方向に、歩数の半分の周期で足す
-  const bounce = gait.bounce * Math.sin(phase)
+  // 左右の足の違いは、2歩ぶんの周期（phase / 2）の上下の揺れとして足す
+  const bounce = gait.bounce * (Math.sin(phase) + (gait.asymmetry ?? 0) * Math.sin(phase / 2))
   const sway = gait.sway * Math.sin(phase / 2)
   const up = { y: Math.sin(HOLD_ANGLE_RAD), z: Math.cos(HOLD_ANGLE_RAD) }
   return {
