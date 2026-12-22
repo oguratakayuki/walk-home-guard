@@ -5,6 +5,7 @@
  * - 0.5秒ぶんの動きの特徴量から、歩く・走る・止まっている・乗り物らしい・もみ合いらしい、を見分ける
  * - 直近 2分以内に歩いていなければ、レベルを上げない（長く座っている間）
  * - 乗り物の中（直近 10秒の 6割以上が乗り物らしい）は上げない。5秒続けて歩くまで、乗り物の中のまま
+ * - 速さが分かるとき（#82）は速さで入り、遅いまま 15秒の 7割以上が歩く・走る・もみ合いなら出る
  * - もみ合いらしい動きなら、乗り物の中でも、すぐに上げてよい（見逃さないことを優先）
  *
  * 単体テスト：動きの特徴量を手で作って渡し、見分け方と「上げてよいか」の移り方だけを確かめる。
@@ -185,7 +186,7 @@ describe('ActivityTracker：速さが分かるとき（#82）', () => {
     assert.ok(states.filter((s) => s.t >= 40).every((s) => s.inVehicle))
   })
 
-  it('降りて、遅いまま 15秒続けて歩くと、乗り物の中から出る', () => {
+  it('降りて、遅いまま 15秒歩くと、乗り物の中から出る', () => {
     const states = runWithSpeed(new ActivityTracker(), [
       [30, 'walk', 4],
       [60, 'vehicle', 30],
@@ -194,6 +195,30 @@ describe('ActivityTracker：速さが分かるとき（#82）', () => {
     assert.equal(states.find((s) => s.t === 104)!.inVehicle, true) // 歩いて 14.5秒
     assert.equal(states.find((s) => s.t === 104.5)!.inVehicle, false) // 歩いて 15秒
     assert.equal(states.at(-1)!.riseAllowed, true)
+  })
+
+  it('降りて歩く間に「もみ合い」が混じっても（実機 2026-12-22）、15秒の 7割で乗り物の中から出る', () => {
+    // 実機では、降りて歩いている間も 10秒に 2〜4回「もみ合い」と見分けられた（#83）。
+    // 「続けて 15秒歩く」だと数え直しになり、出るのが「遅いまま 2分」まで遅れた。それを繰り返さないことを担保する
+    const walkWithStruggle: SpeedPlan = Array.from({ length: 10 }, () => [
+      [1.5, 'walk', 5],
+      [0.5, 'struggle', 5],
+    ]).flat() as SpeedPlan
+    const states = runWithSpeed(new ActivityTracker(), [[30, 'walk', 4], [60, 'vehicle', 30], ...walkWithStruggle])
+    assert.equal(states.find((s) => s.t === 104)!.inVehicle, true) // 遅くなって 14.5秒
+    assert.equal(states.find((s) => s.t === 104.5)!.inVehicle, false) // 15秒。歩く 7.5割・もみ合い 2.5割
+  })
+
+  it('停車中に「もみ合い」や歩行のリズムが半分ほど出ても（立って乗っている・揺れ）、7割に届かなければ乗り物の中のまま', () => {
+    const states = runWithSpeed(new ActivityTracker(), [
+      [30, 'walk', 4],
+      [30, 'vehicle', 30],
+      [4, 'walk', 0],
+      [4, 'struggle', 0],
+      [7, 'vehicle', 0], // 15秒のうち 8秒（約 5割）
+      [10, 'vehicle', 30],
+    ])
+    assert.ok(states.filter((s) => s.t >= 40).every((s) => s.inVehicle))
   })
 
   it('降りたあと歩行のリズムが取れなくても（バッグの中）、遅いまま 2分で乗り物の中から出る', () => {

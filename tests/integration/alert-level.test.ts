@@ -135,15 +135,16 @@ describe('機能7：警戒レベル — 位置の速さで、乗り物の中か�
     assert.ok(between(ticks, 77, 189.5).every((t) => t.activity.inVehicle))
   })
 
-  it('バスに乗っている間（停留所の停車も含む）は乗り物の中で、降りて 15秒歩くと出る。レベルはずっと Lv.0', async () => {
+  it('バスに乗っている間（停留所の停車も含む）は乗り物の中で、降りて 15秒のうち 7割歩くと出る。レベルはずっと Lv.0', async () => {
     const { ticks, states } = await runScenario('busWaitAndRide')
     assert.deepEqual(changes(states), ['62:0'])
     const enter = ticks.find((t) => t.activity.inVehicle)!.t
     const exit = ticks.find((t) => t.t > enter && !t.activity.inVehicle)!.t
     // 190秒から時速 20km が 10秒。速さは同じ時刻の動きの判定のあとに届くので、効くのは次の 0.5秒から
     assert.equal(enter, 200.5)
-    // 歩行のリズムが見え始めるのは 381秒（リズムを求める窓に、歩いた分がたまってから）。そこから 15秒
-    assert.equal(exit, 395.5)
-    assert.ok(between(ticks, 190.5, 395).every((t) => t.alert.gated)) // 速さが効くのは 190.5秒から
+    // 歩行のリズムが見え始めるのは 381秒（リズムを求める窓に、歩いた分がたまってから）。
+    // 直近 15秒（380〜394.5秒）の 30件のうち 27件が歩く＝9割で、7割を超える
+    assert.equal(exit, 394.5)
+    assert.ok(between(ticks, 190.5, 394).every((t) => t.alert.gated)) // 速さが効くのは 190.5秒から
   })
 })
