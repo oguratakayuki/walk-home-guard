@@ -76,7 +76,8 @@ flowchart TD
 | `DetectionPipeline` | `src/core/pipeline.ts` | `pushAudio(samples)`・`pushMotion(sample)` を受け取り、音と動きの特徴量を同じ時刻どうしで待ち合わせて、特徴ベクトル → 異常スコア → 警戒レベルまで求める。`dismiss(t)` は「誤検知なので解除」 |
 | `PipelineTick` | 同上 | 0.5秒ごとの判定の結果：時刻・音と動きの特徴量・特徴ベクトル・今の動き（歩く・乗り物らしい など）・異常スコア・警戒レベル。画面・ログ・解析ビューは、これを受け取る |
 | `ActivityLog` | `src/core/activityLog.ts` | 判定ログ（#80）。0.5秒ごとの判定から、10秒ごとのまとめ・出来事・「乗り物の中とみなした」直前 10秒の値・押したボタンを行にする。直近 3時間より古い行は捨てる。位置・音は残さない。解析ビューの実機の入力で使う |
-| `ActivityTracker` | `src/core/activity.ts` | 動きの特徴量から、今の動き（歩く・走る・止まっている・乗り物らしい・もみ合いらしい）と、レベルを上げてよいかを決める（#56）。乗り物の中かどうかは、速さ（`pushSpeed`）が分かれば速さで、分からなければ動きで決める（#82）。画面（#15）で「歩行中」「乗り物の中なので警戒を休んでいます」と出すのに使う |
+| `ActivityTracker` | `src/core/activity.ts` | 動きの特徴量から、今の動き（歩く・走る・止まっている・乗り物らしい・もみ合いらしい）と、移動手段（歩き・乗り物・分からない）を決める（#56・#82）。移動手段は、速さ（`pushSpeed`）が分かれば速さで、分からなければ動きで決める。画面（#15）で「歩行中」「乗り物の中なので警戒を休んでいます」と出すのに使う |
+| `RisePolicy` | `src/core/risePolicy.ts` | 今の動きと移動手段から、警戒レベルを上げてよいかを決める（[ADR-006](design/adr-006-transport-roles.md)・#93）。移動手段をどう決めたかは見ない |
 | `detect(source, pipeline, onTick, onHealth?)` | `src/sensors/detect.ts` | `SensorSource` のイベントを `kind` で振り分けてパイプラインに渡す。音のサンプリング周波数が違えば止める。音は `AudioAligner`（`audioAlign.ts`）で時刻にそろえ、途切れた分を 0 で埋める。ハートビートのたびに `HealthMonitor`（`health.ts`）で止まっていないかを確かめ、変わったら `onHealth` に知らせる |
 
 - 判定は、動きの窓（2秒）がたまった 2秒後から、0.5秒ごとに出ます。それより前の音の特徴量は捨てます。

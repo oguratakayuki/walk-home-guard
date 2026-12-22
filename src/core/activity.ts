@@ -1,9 +1,9 @@
 /**
- * 今の動き（歩く・走る・止まっている・乗り物らしい・もみ合いらしい）を、動きの特徴量から見分ける（#56）。
+ * 今の動き（歩く・走る・止まっている・乗り物らしい・もみ合いらしい）を、動きの特徴量から見分け（#56）、
+ * 移動手段（歩き・乗り物・分からない）を決める。ADR-006 の ①体の動き と ②歩きか乗り物か。
  *
- * 警戒レベルを上げるのは「歩いて移動している間」だけにする。電車・バスの中や、座っている間に、
- * 車内放送・段差の揺れ・ブレーキで上がるのを防ぐため。また、「普段の状態」は歩いている間だけ覚える
- * （駅で長く待つと、「普段」が立ち止まりに寄り、歩き出した瞬間に上がってしまうため）。
+ * ここでは「警戒レベルを上げてよいか」は決めない。それは警戒の方針なので risePolicy.ts が決める（ADR-006・#93）。
+ * 移動手段の中身を、のちに普段の行動（#57）やユーザーの修正に差し替えても、警戒の側を触らずに済むようにするため。
  *
  * | 動き       | 見分け方（0.5秒ごと）                                   | 合成データでの値 |
  * |------------|---------------------------------------------------------|------------------|
@@ -15,28 +15,28 @@
  *
  * ActivityTracker では、歩く・走るのあと 1.5秒は、リズムを取りこぼしても同じ動きとみなす（#83。holdRhythm）。
  *
- * 乗り物の中（inVehicle）は、移動の速さ（GPS。#82・ADR-003）が分かっていれば速さで、分からなければ動きで決める。
+ * 移動手段（transport）は、移動の速さ（GPS。#82・ADR-003）が分かっていれば速さで、分からなければ動きで決める。
  *
- * | 速さ | 入る | 出る |
+ * | 速さ | 乗り物に入る | 乗り物から出る（歩きに戻る） |
  * |------|------|------|
- * | 分かる（直近 10秒以内に届いた） | 時速 20km 以上が 10秒続き、今の 0.5秒が歩く・走るでない | 遅い（時速 9km 未満）が 15秒続き、その 7割以上が歩く・走る・もみ合い。または、遅いまま 2分 |
+ * | 分かる（直近 10秒以内に届いた） | 時速 20km 以上が 10秒続き、今の 0.5秒が歩く・走るでない | 歩く速さ（時速 2km 以上 9km 未満）が 15秒続く。または、遅い（9km 未満）が 15秒続き、その 7割以上が歩く・走る。または、遅いまま 2分 |
  * | 分からない（許可がない・地下・電車の中） | 直近 10秒の 6割以上が「乗り物らしい」 | 5秒続けて歩く・走る |
+ *
+ * 速さが分からず、動きの窓（最初の 10秒）もまだ埋まっていない間は「分からない」（unknown）とする。
  *
  * 速さを主にするのは、実機で「バス待ち（手持ちで立つ）」と「バスの中」の揺れが重なり、動きでは区別できなかったため。
  * 速さが分かる間は、動きだけで乗り物の中とはみなさない。出るのに 15秒の 7割を求めるのは、バスの振動から
  * 歩行のリズムが数秒出ることがあるため（実機。動きだけのときは、それで「降りた」と誤った）。
- * 「続けて」ではなく「7割」で、もみ合いも数えるのは、実機（2026-12-22）で、降りて歩いている間も 10秒に 2〜4回
- * 「もみ合い」に見え、続けて 15秒歩いたことにならず、出るのが 2分の待ちまで遅れたため（バスの中の揺れは
- * 0.1〜1.0 m/s² で、もみ合いの 1.5 には届かない）。
+ * 「続けて」ではなく「7割」なのは、実機（2026-12-22）で、降りて歩いている間も 10秒に 2〜4回、歩くリズムが
+ * 取れない 0.5秒があり、続けて 15秒歩いたことにならず、出るのが 2分の待ちまで遅れたため（#82・#83）。
+ * 歩く速さの帯で出るのは、歩きながらスマホを操作すると、体の動きは「もみ合い」に見える（実機 2026-12-22。#91）が、
+ * 速さは歩く速さのままだから。移動手段は、基本は位置の速さで決める（PM、ADR-006）。もみ合いは危険の手がかりなので、
+ * 移動手段の判定には使わない。渋滞でバスが歩く速さで 15秒進むと「降りた」とみなすおそれがあり、#90 の記録で確かめる。
  * 遅いまま 2分で出るのは、降りたあとバッグの中で歩行のリズムが取れなくても、乗り物の中のままにしないため
  * （乗り物の中ではレベルを上げないので、出られないほうが危ない）。
  *
- * レベルを上げてよい（riseAllowed）のは、次のどちらか：
- * - 今、もみ合いらしい動き（つかまれて振りほどく）。乗り物の中かどうかによらず、すぐに上げてよい
- * - 直近 2分以内に歩いた・走った・もみ合った、かつ、乗り物の中ではなく、今が乗り物で動いているようでもない
- *   （2分の猶予は、信号で立ち止まったところをつかまれる場面を見逃さないため。
- *   今の様子も見るのは、乗った直後、「乗り物の中」と決まるまでの 10秒に、走行音で上がらないようにするため。
- *   速さが分かれば「時速 20km 以上か」、分からなければ「今の 0.5秒が乗り物らしいか」で見る）
+ * 今、乗り物で動いているようか（movingByVehicle）も返す。速さが分かれば「時速 20km 以上か」、分からなければ
+ * 「今の 0.5秒が乗り物らしいか」。乗った直後、「乗り物」と決まるまでの 10秒に使う（risePolicy.ts）。
  *
  * 理由と、合成データでの確かめは docs/05-math.md の 4。
  */
@@ -45,11 +45,12 @@ import type { SpeedSample } from './signals.ts'
 
 export type Activity = 'walk' | 'run' | 'still' | 'vehicle' | 'struggle'
 
+/** 移動手段。'unknown' は、速さが分からず、動きの窓もまだ埋まっていない間（見守りを始めた直後） */
+export type Transport = 'foot' | 'vehicle' | 'unknown'
+
 export interface ActivityOptions {
   /** 歩く・走るのあと、リズムを取りこぼしても、その動きのまま保つ時間（秒）。既定 1.5 */
   rhythmHoldSec?: number
-  /** 歩いた・走った・もみ合ったあと、レベルを上げてよい時間（秒）。既定 120 */
-  onFootGraceSec?: number
   /** 「乗り物の中」とみなすのに見る時間（秒）。既定 10 */
   vehicleWindowSec?: number
   /** その時間のうち、「乗り物らしい」が占める割合がこれ以上なら、乗り物の中とみなす。既定 0.6 */
@@ -62,9 +63,11 @@ export interface ActivityOptions {
   vehicleSpeedSec?: number
   /** 歩いているとみなせる速さの上限（m/s）。これ未満を「遅い」とする。既定 9km/h（早足の上限くらい） */
   slowSpeedMps?: number
-  /** 速さが分かるとき、乗り物の中から出たかを見る時間（秒）。遅いままこれだけ続いたら見る。既定 15 */
+  /** 歩く速さの帯の下限（m/s）。これ以上 slowSpeedMps 未満を「歩く速さ」とする。既定 2km/h */
+  walkPaceMinMps?: number
+  /** 速さが分かるとき、乗り物の中から出たかを見る時間（秒）。歩く速さ・遅いがこれだけ続いたら見る。既定 15 */
   speedExitWalkSec?: number
-  /** その時間のうち、歩く・走る・もみ合いが占める割合がこれ以上なら、出たとみなす。既定 0.7 */
+  /** 遅い間のその時間のうち、歩く・走るが占める割合がこれ以上なら、出たとみなす。既定 0.7 */
   speedExitWalkFraction?: number
   /** 速さが分かるとき、遅いままこれだけ続いたら、歩いていなくても乗り物の中から出たとみなす（秒）。既定 120 */
   exitSlowSec?: number
@@ -76,10 +79,12 @@ export interface ActivityState {
   t: number
   /** この 0.5秒の動き */
   activity: Activity
-  /** 乗り物の中とみなしているか（直近 vehicleWindowSec 秒の大半が「乗り物らしい」になってから、続けて歩き出すまで） */
-  inVehicle: boolean
-  /** 警戒レベルを上げてよいか。false の間は、上がらない（下がる・解除はできる） */
-  riseAllowed: boolean
+  /** 移動手段。乗り物に入ってから、出たとみなすまでが 'vehicle' */
+  transport: Transport
+  /** 移動手段を何で決めたか。速さが分かれば 'speed'、分からなければ 'motion' */
+  transportBy: 'speed' | 'motion'
+  /** 今、乗り物で動いているようか（速さが分かれば時速 20km 以上、分からなければ今の 0.5秒が乗り物らしい） */
+  movingByVehicle: boolean
   /** 直近 speedStaleSec 秒以内に届いた速さ（m/s）。分からなければ null */
   speedMps: number | null
 }
@@ -105,13 +110,13 @@ export function classifyActivity(m: MotionFeatures): Activity {
 
 export class ActivityTracker {
   private readonly rhythmHoldSec: number
-  private readonly onFootGraceSec: number
   private readonly vehicleWindowSec: number
   private readonly vehicleFraction: number
   private readonly exitWalkSec: number
   private readonly vehicleSpeedMps: number
   private readonly vehicleSpeedSec: number
   private readonly slowSpeedMps: number
+  private readonly walkPaceMinMps: number
   private readonly speedExitWalkSec: number
   private readonly speedExitWalkFraction: number
   private readonly exitSlowSec: number
@@ -122,11 +127,9 @@ export class ActivityTracker {
   private walkingSince: number | null = null
   /** 最後に、リズムのある（歩く・走る）0.5秒だった時刻と、その動き */
   private lastRhythm: { t: number; activity: Activity } | null = null
-  /** 最後に歩いた・走った・もみ合った時刻 */
-  private lastOnFootT = -Infinity
   /** 直近 vehicleWindowSec 秒の、時刻と「乗り物らしい」か */
   private recent: { t: number; vehicle: boolean }[] = []
-  /** 直近 speedExitWalkSec 秒の、時刻と「歩く・走る・もみ合い」か（速さが分かるときに、降りたかを見る） */
+  /** 直近 speedExitWalkSec 秒の、時刻と「歩く・走る」か（速さが分かるときに、降りたかを見る） */
   private recentOnFoot: { t: number; onFoot: boolean }[] = []
   /** 最後に届いた、値のある速さ（null の速さは数えない） */
   private lastSpeed: { t: number; mps: number } | null = null
@@ -134,16 +137,18 @@ export class ActivityTracker {
   private fastSince: number | null = null
   /** 遅い（slowSpeedMps 未満）が続いている始まり。遅くなければ null */
   private slowSince: number | null = null
+  /** 歩く速さ（walkPaceMinMps 以上 slowSpeedMps 未満）が続いている始まり。その帯になければ null */
+  private walkPaceSince: number | null = null
 
   constructor(options: ActivityOptions = {}) {
     this.rhythmHoldSec = options.rhythmHoldSec ?? 1.5
-    this.onFootGraceSec = options.onFootGraceSec ?? 120
     this.vehicleWindowSec = options.vehicleWindowSec ?? 10
     this.vehicleFraction = options.vehicleFraction ?? 0.6
     this.exitWalkSec = options.exitWalkSec ?? 5
     this.vehicleSpeedMps = options.vehicleSpeedMps ?? 20 / 3.6
     this.vehicleSpeedSec = options.vehicleSpeedSec ?? 10
     this.slowSpeedMps = options.slowSpeedMps ?? 9 / 3.6
+    this.walkPaceMinMps = options.walkPaceMinMps ?? 2 / 3.6
     this.speedExitWalkSec = options.speedExitWalkSec ?? 15
     this.speedExitWalkFraction = options.speedExitWalkFraction ?? 0.7
     this.exitSlowSec = options.exitSlowSec ?? 120
@@ -159,13 +164,14 @@ export class ActivityTracker {
     else this.fastSince = null
     if (s.speedMps < this.slowSpeedMps) this.slowSince ??= s.t
     else this.slowSince = null
+    if (s.speedMps >= this.walkPaceMinMps && s.speedMps < this.slowSpeedMps) this.walkPaceSince ??= s.t
+    else this.walkPaceSince = null
   }
 
-  /** 0.5秒ごとの動きの特徴量を渡し、今の動きと、レベルを上げてよいかを返す */
+  /** 0.5秒ごとの動きの特徴量を渡し、今の動きと移動手段を返す */
   push(m: MotionFeatures): ActivityState {
     const activity = this.holdRhythm(m.t, classifyActivity(m))
     const onFoot = activity === 'walk' || activity === 'run'
-    if (onFoot || activity === 'struggle') this.lastOnFootT = m.t
     // ??= は「null なら入れる」。Ruby の ||= と同じ（ただし false・0 は null ではないので入れない）
     if (onFoot) this.walkingSince ??= m.t
     else this.walkingSince = null
@@ -175,7 +181,7 @@ export class ActivityTracker {
     this.recent.push({ t: m.t, vehicle: activity === 'vehicle' })
     // 窓より古いものを捨てる。Ruby の drop_while
     while (this.recent.length > 0 && this.recent[0].t <= m.t - this.vehicleWindowSec) this.recent.shift()
-    this.recentOnFoot.push({ t: m.t, onFoot: onFoot || activity === 'struggle' })
+    this.recentOnFoot.push({ t: m.t, onFoot })
     while (this.recentOnFoot.length > 0 && this.recentOnFoot[0].t <= m.t - this.speedExitWalkSec) this.recentOnFoot.shift()
 
     const speed = this.freshSpeed(m.t)
@@ -183,9 +189,10 @@ export class ActivityTracker {
     else this.updateByMotion(walkedSec)
 
     const movingByVehicle = speed !== null ? speed >= this.vehicleSpeedMps : activity === 'vehicle'
-    const onFootRecently = m.t - this.lastOnFootT <= this.onFootGraceSec
-    const riseAllowed = activity === 'struggle' || (onFootRecently && !this.inVehicle && !movingByVehicle)
-    return { t: m.t, activity, inVehicle: this.inVehicle, riseAllowed, speedMps: speed }
+    // 動きの窓（最初の 10秒）が埋まるまでは、動きでは乗り物かを決められない
+    const motionReady = this.recent.length >= this.vehicleWindowSec / 0.5
+    const transport: Transport = this.inVehicle ? 'vehicle' : speed !== null || motionReady ? 'foot' : 'unknown'
+    return { t: m.t, activity, transport, transportBy: speed !== null ? 'speed' : 'motion', movingByVehicle, speedMps: speed }
   }
 
   /**
@@ -209,7 +216,7 @@ export class ActivityTracker {
     return this.lastSpeed.mps
   }
 
-  /** 速さが分かるとき：速さで入り、遅い間の歩行か、遅いまま 2分で出る。動きだけでは入らない */
+  /** 速さが分かるとき：速さで入り、歩く速さ・遅い間の歩行・遅いまま 2分のどれかで出る。動きだけでは入らない */
   private updateBySpeed(t: number, onFoot: boolean): void {
     const lastT = this.lastSpeed?.t ?? t
     if (!onFoot && this.fastSince !== null && lastT - this.fastSince >= this.vehicleSpeedSec) this.inVehicle = true
@@ -218,7 +225,9 @@ export class ActivityTracker {
     const slowLongEnough = t - this.slowSince + 0.5 >= this.speedExitWalkSec
     const onFootCount = this.recentOnFoot.filter((r) => r.onFoot).length
     const walkedAway = slowLongEnough && onFootCount / this.recentOnFoot.length >= this.speedExitWalkFraction
-    if (walkedAway || lastT - this.slowSince >= this.exitSlowSec) this.inVehicle = false
+    // 歩く速さが続いた：体の動き（スマホの操作・バッグの中）によらず、歩いているとみなす（ADR-006）
+    const atWalkPace = this.walkPaceSince !== null && t - this.walkPaceSince + 0.5 >= this.speedExitWalkSec
+    if (walkedAway || atWalkPace || lastT - this.slowSince >= this.exitSlowSec) this.inVehicle = false
   }
 
   /** 速さが分からないとき：直近の大半が「乗り物らしい」で入り、続けて歩くと出る（#56 のまま） */

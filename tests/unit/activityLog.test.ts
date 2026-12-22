@@ -41,8 +41,9 @@ function tick(t: number, o: FakeOptions = {}): PipelineTick {
     activity: {
       t,
       activity: o.activity ?? 'walk',
-      inVehicle: o.inVehicle ?? false,
-      riseAllowed: true,
+      transport: o.inVehicle ? 'vehicle' : 'foot',
+      transportBy: o.speedKmh === undefined ? 'motion' : 'speed',
+      movingByVehicle: false,
       speedMps: o.speedKmh === undefined ? null : o.speedKmh / 3.6,
     },
     alert: { t, level: o.level ?? 0, changed: o.changed ?? false, gated: o.gated ?? false },

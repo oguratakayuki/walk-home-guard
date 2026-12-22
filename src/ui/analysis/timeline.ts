@@ -96,8 +96,9 @@ export function buildEvents(ticks: readonly PipelineTick[], labels: readonly Lab
     } else if (level !== null && before !== null && level !== before) {
       events.push({ t: tick.t, kind: 'level', from: before, to: level })
     }
-    if (tick.activity.inVehicle !== (previous?.activity.inVehicle ?? false)) {
-      events.push({ t: tick.t, kind: 'vehicle', inVehicle: tick.activity.inVehicle })
+    const inVehicle = tick.activity.transport === 'vehicle'
+    if (inVehicle !== (previous?.activity.transport === 'vehicle')) {
+      events.push({ t: tick.t, kind: 'vehicle', inVehicle })
     }
     // キャリブレーション中は休む／再開を出さない（まだ警戒していないので）。
     // 前がキャリブレーション中なら「休んでいなかった」とみなし、終わった時点で休んでいれば「休む」を出す

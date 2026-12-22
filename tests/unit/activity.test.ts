@@ -1,14 +1,15 @@
 /**
  * 今の動きの見分け（src/core/activity.ts）のテスト。
  *
- * [このファイルが担保すること]（Issue #56）
+ * [このファイルが担保すること]（Issue #56・#82・#93）
  * - 0.5秒ぶんの動きの特徴量から、歩く・走る・止まっている・乗り物らしい・もみ合いらしい、を見分ける
- * - 直近 2分以内に歩いていなければ、レベルを上げない（長く座っている間）
- * - 乗り物の中（直近 10秒の 6割以上が乗り物らしい）は上げない。5秒続けて歩くまで、乗り物の中のまま
- * - 速さが分かるとき（#82）は速さで入り、遅いまま 15秒の 7割以上が歩く・走る・もみ合いなら出る
- * - もみ合いらしい動きなら、乗り物の中でも、すぐに上げてよい（見逃さないことを優先）
+ * - 移動手段：直近 10秒の 6割以上が乗り物らしいと「乗り物」。5秒続けて歩くまで、乗り物のまま
+ * - 速さが分かるとき（#82）は速さで入り、歩く速さが 15秒続くか、遅い 15秒の 7割以上が歩く・走るなら出る
+ * - 移動手段の判定に、もみ合いを使わない（ADR-006。スマホの操作がもみ合いに見えても、降りた判定に響かない）
  *
- * 単体テスト：動きの特徴量を手で作って渡し、見分け方と「上げてよいか」の移り方だけを確かめる。
+ * 「レベルを上げてよいか」は、ここでは決めない（risePolicy.ts。tests/unit/risePolicy.test.ts）。
+ *
+ * 単体テスト：動きの特徴量を手で作って渡し、見分け方と移動手段の移り方だけを確かめる。
  * 合成シナリオ（電車・バス・信号で立ち止まる）でのレベルの動きは、結合テスト
  * tests/integration/alert-level.test.ts で確かめる。
  */
@@ -55,35 +56,17 @@ describe('classifyActivity：動きを1つに決める', () => {
   })
 })
 
-describe('ActivityTracker：歩いたあとの猶予（2分）', () => {
-  it('歩いたあと 2分までは、立ち止まっていても上げてよい（信号で立ち止まったところをつかまれる場面）', () => {
-    const states = run(new ActivityTracker(), [
-      [30, 'walk'],
-      [120, 'still'],
-    ])
-    assert.ok(states.every((s) => s.riseAllowed))
+const inVehicle = (s: { transport: string }) => s.transport === 'vehicle'
+
+describe('ActivityTracker：乗り物の中（速さが分からないとき）', () => {
+  it('見守りを始めて 10秒（動きの窓が埋まるまで）は「分からない」。そのあとは歩き', () => {
+    const states = run(new ActivityTracker(), [[15, 'still']])
+    assert.equal(states.find((s) => s.t === 9)!.transport, 'unknown')
+    assert.equal(states.find((s) => s.t === 9.5)!.transport, 'foot') // 20件目
+    assert.ok(states.every((s) => s.transportBy === 'motion'))
   })
 
-  it('2分を過ぎて止まったままなら、上げない（長く座っている）。歩き出せば、すぐにまた上げてよい', () => {
-    const states = run(new ActivityTracker(), [
-      [30, 'walk'],
-      [150, 'still'],
-      [1, 'walk'],
-    ])
-    // 最後に歩いた 29.5秒のあと、リズムの取りこぼしとして 1.5秒（31秒まで）は「歩く」のまま（#83）。そこから 120秒
-    assert.equal(states.find((s) => s.t === 151)!.riseAllowed, true)
-    assert.equal(states.find((s) => s.t === 151.5)!.riseAllowed, false)
-    assert.equal(states.at(-1)!.riseAllowed, true)
-  })
-
-  it('一度も歩いていなければ、上げない（座ったまま見守りを始めた）', () => {
-    const states = run(new ActivityTracker(), [[30, 'still']])
-    assert.ok(states.every((s) => !s.riseAllowed))
-  })
-})
-
-describe('ActivityTracker：乗り物の中', () => {
-  it('乗り物らしい動きが 10秒続くと、乗り物の中になる。その前でも、乗り物らしい 0.5秒は上げない', () => {
+  it('乗り物らしい動きが 10秒続くと、乗り物の中になる。その前でも、乗り物らしい 0.5秒は「乗り物で動いている」', () => {
     // 乗った直後、「乗り物の中」と決まるまでの 10秒に、走行音で上がらないようにする
     const states = run(new ActivityTracker(), [
       [30, 'walk'],
@@ -91,9 +74,9 @@ describe('ActivityTracker：乗り物の中', () => {
     ])
     // 乗った直後の 1.5秒（30〜31秒）は、リズムの取りこぼしとして「歩く」のまま保つ（#83）
     const riding = states.filter((s) => s.t >= 31.5)
-    assert.ok(riding.every((s) => !s.riseAllowed))
-    assert.equal(states.find((s) => s.t === 36.5)!.inVehicle, false)
-    assert.equal(states.find((s) => s.t === 37)!.inVehicle, true) // 直近 10秒（20件）のうち 12件（6割）
+    assert.ok(riding.every((s) => s.movingByVehicle))
+    assert.equal(inVehicle(states.find((s) => s.t === 36.5)!), false)
+    assert.equal(inVehicle(states.find((s) => s.t === 37)!), true) // 直近 10秒（20件）のうち 12件（6割）
   })
 
   it('乗り物の中で停車して止まっても、段差で一瞬「歩く」に見えても、乗り物の中のまま', () => {
@@ -104,28 +87,28 @@ describe('ActivityTracker：乗り物の中', () => {
       [2, 'walk'],
       [20, 'vehicle'],
     ])
-    assert.ok(states.filter((s) => s.t >= 40).every((s) => s.inVehicle && !s.riseAllowed))
+    assert.ok(states.filter((s) => s.t >= 40).every(inVehicle))
   })
 
-  it('降りて 5秒続けて歩くと、乗り物の中から出て、上げてよくなる', () => {
+  it('降りて 5秒続けて歩くと、乗り物の中から出て、歩きになる', () => {
     const states = run(new ActivityTracker(), [
       [30, 'walk'],
       [30, 'vehicle'],
       [10, 'walk'],
     ])
-    assert.equal(states.find((s) => s.t === 64)!.inVehicle, true) // 歩いて 4.5秒
-    assert.equal(states.find((s) => s.t === 64.5)!.inVehicle, false) // 歩いて 5秒
-    assert.equal(states.at(-1)!.riseAllowed, true)
+    assert.equal(inVehicle(states.find((s) => s.t === 64)!), true) // 歩いて 4.5秒
+    assert.equal(states.find((s) => s.t === 64.5)!.transport, 'foot') // 歩いて 5秒
   })
 
-  it('もみ合いらしい動きなら、乗り物の中でも上げてよい（車内でつかまれる場面を見逃さない）', () => {
+  it('もみ合いらしい動きが続いても、乗り物の中のまま（移動手段の判定に、もみ合いを使わない。ADR-006）', () => {
+    // 車内でつかまれたときに上げてよいかは、risePolicy.ts が決める（もみ合いなら、乗り物の中でも上げてよい）
     const states = run(new ActivityTracker(), [
       [30, 'walk'],
       [30, 'vehicle'],
-      [2, 'struggle'],
+      [10, 'struggle'],
     ])
     const struggling = states.filter((s) => s.activity === 'struggle')
-    assert.ok(struggling.every((s) => s.inVehicle && s.riseAllowed))
+    assert.ok(struggling.length > 0 && struggling.every(inVehicle))
   })
 })
 
@@ -153,27 +136,25 @@ function runWithSpeed(tracker: ActivityTracker, plan: SpeedPlan) {
 }
 
 describe('ActivityTracker：速さが分かるとき（#82）', () => {
-  it('バス待ち：揺れが乗り物らしくても、遅ければ乗り物の中にならず、上げてよいまま', () => {
+  it('バス待ち：揺れが乗り物らしくても、遅ければ乗り物の中にならず、歩きのまま', () => {
     const states = runWithSpeed(new ActivityTracker(), [
       [30, 'walk', 4],
       [100, 'vehicle', 0], // 手に持って立つ（実機の揺れ 0.10〜0.32 は、合成の「乗り物らしい」と同じ範囲）
     ])
     const waiting = states.filter((s) => s.t >= 30)
-    assert.ok(waiting.every((s) => !s.inVehicle))
-    // 歩いてから 2分（猶予）の間は上げてよい
-    assert.ok(waiting.filter((s) => s.t <= 150).every((s) => s.riseAllowed))
+    assert.ok(waiting.every((s) => s.transport === 'foot' && s.transportBy === 'speed' && !s.movingByVehicle))
     assert.equal(states.at(-1)!.speedMps, 0)
   })
 
-  it('時速 20km 以上が 10秒続くと乗り物の中。その前でも、速い間は上げない', () => {
+  it('時速 20km 以上が 10秒続くと乗り物の中。その前でも、速い間は「乗り物で動いている」', () => {
     const states = runWithSpeed(new ActivityTracker(), [
       [30, 'walk', 4],
       [30, 'vehicle', 30],
     ])
     const riding = states.filter((s) => s.t >= 30)
-    assert.ok(riding.every((s) => !s.riseAllowed))
-    assert.equal(states.find((s) => s.t === 39.5)!.inVehicle, false)
-    assert.equal(states.find((s) => s.t === 40)!.inVehicle, true) // 30秒から 40秒まで、速さが 11回
+    assert.ok(riding.every((s) => s.movingByVehicle))
+    assert.equal(inVehicle(states.find((s) => s.t === 39.5)!), false)
+    assert.equal(inVehicle(states.find((s) => s.t === 40)!), true) // 30秒から 40秒まで、速さが 11回
   })
 
   it('バスの中：停車して遅くなり、振動で歩行のリズムが数秒出ても、乗り物の中のまま', () => {
@@ -185,7 +166,7 @@ describe('ActivityTracker：速さが分かるとき（#82）', () => {
       [8, 'walk', 0], // 振動で歩行のリズムが 8秒
       [30, 'vehicle', 30],
     ])
-    assert.ok(states.filter((s) => s.t >= 40).every((s) => s.inVehicle))
+    assert.ok(states.filter((s) => s.t >= 40).every(inVehicle))
   })
 
   it('降りて、遅いまま 15秒歩くと、乗り物の中から出る', () => {
@@ -194,21 +175,31 @@ describe('ActivityTracker：速さが分かるとき（#82）', () => {
       [60, 'vehicle', 30],
       [20, 'walk', 4],
     ])
-    assert.equal(states.find((s) => s.t === 104)!.inVehicle, true) // 歩いて 14.5秒
-    assert.equal(states.find((s) => s.t === 104.5)!.inVehicle, false) // 歩いて 15秒
-    assert.equal(states.at(-1)!.riseAllowed, true)
+    assert.equal(inVehicle(states.find((s) => s.t === 104)!), true) // 歩いて 14.5秒
+    assert.equal(states.find((s) => s.t === 104.5)!.transport, 'foot') // 歩いて 15秒
   })
 
-  it('降りて歩く間に「もみ合い」が混じっても（実機 2026-12-22）、15秒の 7割で乗り物の中から出る', () => {
-    // 実機では、降りて歩いている間も 10秒に 2〜4回「もみ合い」と見分けられた（#83）。
-    // 「続けて 15秒歩く」だと数え直しになり、出るのが「遅いまま 2分」まで遅れた。それを繰り返さないことを担保する
-    const walkWithStruggle: SpeedPlan = Array.from({ length: 10 }, () => [
-      [1.5, 'walk', 5],
-      [0.5, 'struggle', 5],
-    ]).flat() as SpeedPlan
-    const states = runWithSpeed(new ActivityTracker(), [[30, 'walk', 4], [60, 'vehicle', 30], ...walkWithStruggle])
-    assert.equal(states.find((s) => s.t === 104)!.inVehicle, true) // 遅くなって 14.5秒
-    assert.equal(states.find((s) => s.t === 104.5)!.inVehicle, false) // 15秒。歩く 7.5割・もみ合い 2.5割
+  it('降りて、歩きながらスマホを操作しても（体の動きは「もみ合い」。実機 2026-12-22）、歩く速さが 15秒続けば出る', () => {
+    // 実機では、降りた直後の約40秒、時速 5〜7km なのに、回転が大きく、ずっと「もみ合い」だった（#91）。
+    // 移動手段は、基本は位置の速さで決める（ADR-006）。体の動きによらず、歩く速さで出ることを担保する
+    const states = runWithSpeed(new ActivityTracker(), [
+      [30, 'walk', 4],
+      [60, 'vehicle', 30],
+      [20, 'struggle', 5],
+    ])
+    assert.equal(inVehicle(states.find((s) => s.t === 104)!), true) // 歩く速さになって 14.5秒
+    assert.equal(states.find((s) => s.t === 104.5)!.transport, 'foot') // 15秒
+  })
+
+  it('ほとんど止まっている（時速 2km 未満）間の「もみ合い」は、降りた判定に数えない', () => {
+    // 遅い間の 7割は、歩く・走るだけで数える。もみ合いを数えると、停車中の車内でつかまれた・揺れた場面で
+    // 「降りた」とみなし、乗り物の中で上げてしまう
+    const states = runWithSpeed(new ActivityTracker(), [
+      [30, 'walk', 4],
+      [30, 'vehicle', 30],
+      [60, 'struggle', 1],
+    ])
+    assert.ok(states.filter((s) => s.t >= 40).every(inVehicle))
   })
 
   it('停車中に「もみ合い」や歩行のリズムが半分ほど出ても（立って乗っている・揺れ）、7割に届かなければ乗り物の中のまま', () => {
@@ -220,17 +211,27 @@ describe('ActivityTracker：速さが分かるとき（#82）', () => {
       [7, 'vehicle', 0], // 15秒のうち 8秒（約 5割）
       [10, 'vehicle', 30],
     ])
-    assert.ok(states.filter((s) => s.t >= 40).every((s) => s.inVehicle))
+    assert.ok(states.filter((s) => s.t >= 40).every(inVehicle))
   })
 
-  it('降りたあと歩行のリズムが取れなくても（バッグの中）、遅いまま 2分で乗り物の中から出る', () => {
+  it('降りたあと歩行のリズムが取れなくても（バッグの中）、歩く速さが 15秒続けば出る', () => {
     const states = runWithSpeed(new ActivityTracker(), [
       [30, 'walk', 4],
       [60, 'vehicle', 30],
-      [130, 'vehicle', 3],
+      [20, 'vehicle', 3],
     ])
-    assert.equal(states.find((s) => s.t === 209.5)!.inVehicle, true)
-    assert.equal(states.find((s) => s.t === 210)!.inVehicle, false) // 遅くなった 90秒から 2分
+    assert.equal(inVehicle(states.find((s) => s.t === 104)!), true)
+    assert.equal(states.find((s) => s.t === 104.5)!.transport, 'foot')
+  })
+
+  it('歩く速さにも届かず（時速 2km 未満）、歩行のリズムも取れなければ、遅いまま 2分で出る', () => {
+    const states = runWithSpeed(new ActivityTracker(), [
+      [30, 'walk', 4],
+      [60, 'vehicle', 30],
+      [130, 'vehicle', 1],
+    ])
+    assert.equal(inVehicle(states.find((s) => s.t === 209.5)!), true)
+    assert.equal(inVehicle(states.find((s) => s.t === 210)!), false) // 遅くなった 90秒から 2分
   })
 
   it('速く走っても（時速 20km 以上）、走っている間は乗り物の中にならない', () => {
@@ -238,7 +239,7 @@ describe('ActivityTracker：速さが分かるとき（#82）', () => {
       [30, 'walk', 4],
       [20, 'run', 22],
     ])
-    assert.ok(states.every((s) => !s.inVehicle))
+    assert.ok(!states.some(inVehicle))
   })
 
   it('地下で位置が届かなくなったら、10秒後から動きで判定する。乗り物の中は、そのまま続く', () => {
@@ -248,7 +249,7 @@ describe('ActivityTracker：速さが分かるとき（#82）', () => {
       [60, 'vehicle', undefined], // 地下に入った
     ])
     const underground = states.filter((s) => s.t >= 60)
-    assert.ok(underground.every((s) => s.inVehicle))
+    assert.ok(underground.every(inVehicle))
     assert.equal(states.find((s) => s.t === 69)!.speedMps, 40 / 3.6) // 最後の速さ（59秒）から 10秒以内
     assert.equal(states.find((s) => s.t === 69.5)!.speedMps, null)
   })
@@ -292,6 +293,5 @@ describe('ActivityTracker：リズムの取りこぼし（#83）', () => {
       [5, 'struggle'],
     ])
     assert.equal(states.find((s) => s.t === 30)!.activity, 'struggle')
-    assert.equal(states.find((s) => s.t === 30)!.riseAllowed, true)
   })
 })

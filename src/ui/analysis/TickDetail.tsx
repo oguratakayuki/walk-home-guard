@@ -27,7 +27,7 @@ export function TickDetail({ tick }: { tick: PipelineTick }) {
     <section className="detail">
       <h3>
         {tick.t}秒：Lv.{alert.level}・{ACTIVITY_LABELS[activity.activity]}
-        {activity.inVehicle && '（乗り物の中）'}
+        {activity.transport === 'vehicle' && '（乗り物の中）'}
         {alert.gated && '・上げるのを休み中'}
         {alert.suppressed && '・解除のあとで抑止中'}
       </h3>

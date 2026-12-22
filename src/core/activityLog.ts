@@ -125,12 +125,12 @@ export class ActivityLog {
 
   private logEvents(tick: PipelineTick): void {
     const before = this.previous
-    if (tick.activity.inVehicle && !before?.activity.inVehicle) {
+    if (tick.activity.transport === 'vehicle' && before?.activity.transport !== 'vehicle') {
       // 直前の値を先に書く（原因 → 結果の順に読めるように）
       for (const r of this.recent) this.add(r.t, 'D', detailText(r), tick.t)
       this.add(tick.t, 'E', '乗り物の中とみなした')
     }
-    if (!tick.activity.inVehicle && before?.activity.inVehicle) this.add(tick.t, 'E', '乗り物から降りたとみなした')
+    if (tick.activity.transport !== 'vehicle' && before?.activity.transport === 'vehicle') this.add(tick.t, 'E', '乗り物から降りたとみなした')
     if (before && tick.alert.gated !== before.alert.gated) this.add(tick.t, 'E', tick.alert.gated ? '上げるのを休む' : '上げるのを再開')
     if (tick.alert.changed && tick.alert.level !== null) this.add(tick.t, 'E', `Lv.${tick.alert.level}`)
   }

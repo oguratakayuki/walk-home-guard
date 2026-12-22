@@ -5,7 +5,9 @@
  * pushAudio(samples) ─▶ 音の特徴量（0.5秒ごと）─┐
  *                                                ├─▶ 待ち合わせ ─▶ 特徴ベクトル ─▶ 異常スコア ─▶ 警戒レベル
  * pushMotion(sample) ─▶ 動きの特徴量（0.5秒ごと）┘
- * pushSpeed(sample)  ─▶ 乗り物の中かどうかの判定（今の動きの見分け）にだけ使う
+ * pushSpeed(sample)  ─▶ 移動手段（歩きか乗り物か）の判定にだけ使う
+ *
+ * 今の動き・移動手段（activity.ts）から、警戒レベルを上げてよいか（risePolicy.ts）を決めて、警戒レベルに渡す（ADR-006）。
  * ```
  *
  * 音と動きの特徴量は、別々の呼び出しで出来上がる（音は 1024 サンプルごと、動きは約17ms ごとに届く）。
@@ -21,6 +23,7 @@ import { type AnomalyOptions, type AnomalyResult, AnomalyScorer } from './anomal
 import { type AudioFeatureOptions, type AudioFeatures, AudioFeatureExtractor } from './audioFeatures.ts'
 import { FEATURE_GROUPS, FEATURES, featureVector, UPPER_ONLY, VARIANCE_FLOOR } from './featureVector.ts'
 import { type MotionFeatureOptions, type MotionFeatures, MotionFeatureExtractor } from './motionFeatures.ts'
+import { RisePolicy, type RisePolicyOptions } from './risePolicy.ts'
 import type { MotionSample, SpeedSample } from './signals.ts'
 
 export interface PipelineOptions {
@@ -30,6 +33,7 @@ export interface PipelineOptions {
   anomaly?: Omit<AnomalyOptions, 'varianceFloor' | 'groups' | 'upperOnly'>
   alert?: AlertOptions
   activity?: ActivityOptions
+  rise?: RisePolicyOptions
   /**
    * 片方だけが届いて、待ち合わせを待っている特徴量の上限（件数）。既定 20（0.5秒ごとなら 10秒分）。
    * 片方の入力が止まったときに、待ちが増え続けないようにする
@@ -44,7 +48,7 @@ export interface PipelineTick {
   motion: MotionFeatures
   /** 特徴ベクトル（featureVector.ts の FEATURES の順） */
   x: number[]
-  /** 今の動き（歩く・乗り物らしい など）と、レベルを上げてよいか（#56） */
+  /** 今の動き（歩く・乗り物らしい など）と移動手段（#56・#82・ADR-006） */
   activity: ActivityState
   anomaly: AnomalyResult
   alert: AlertState
@@ -61,6 +65,7 @@ export class DetectionPipeline {
   private readonly scorer: AnomalyScorer
   private readonly machine: AlertLevelMachine
   private readonly tracker: ActivityTracker
+  private readonly risePolicy: RisePolicy
   private readonly maxPending: number
 
   /**
@@ -88,6 +93,7 @@ export class DetectionPipeline {
     })
     this.machine = new AlertLevelMachine(options.alert)
     this.tracker = new ActivityTracker(options.activity)
+    this.risePolicy = new RisePolicy(options.rise)
     this.maxPending = options.maxPending ?? 20
   }
 
@@ -136,7 +142,8 @@ export class DetectionPipeline {
     const activity = this.tracker.push(motion)
     // 「普段の状態」は、歩いている間だけ覚える（走る・止まる・乗り物の中は覚えない。#56）
     const anomaly = this.scorer.push(audio.t, x, activity.activity === 'walk')
-    const alert = this.machine.push(anomaly, activity.riseAllowed)
+    // 上げてよいかは警戒の方針なので、移動手段の判定とは分けて決める（ADR-006）。結果は alert.gated に残る
+    const alert = this.machine.push(anomaly, this.risePolicy.push(activity))
     return [{ t: audio.t, audio, motion, x, activity, anomaly, alert }]
   }
 }
