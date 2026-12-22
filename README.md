@@ -70,3 +70,4 @@ npm run build    # 型チェックとビルド
 - [ADR-003：位置は「見守り中の速さ」と「移動の履歴」の2つに分けて使い、履歴は端末の中に 8週間だけ置く](docs/design/adr-003-location-history.md)
 - [ADR-004：画面を消しても計測を続けるため、Capacitor の WebView に「見えている」と思わせ続ける](docs/design/adr-004-background-webview.md)
 - [ADR-005：実機の音と動きを、1つの時計にそろえ、途切れは「データなし」として埋める](docs/design/adr-005-live-input-timing.md)
+- [ADR-006：移動手段の判定を、目的の違う3つの段に分け、警戒レベルの判定から切り離す](docs/design/adr-006-transport-roles.md)
