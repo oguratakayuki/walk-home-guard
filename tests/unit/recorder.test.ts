@@ -1,0 +1,58 @@
+/**
+ * 記録モードでの記録のため方（src/sensors/recorder.ts）のテスト。
+ *
+ * [このファイルが担保すること]（Issue #21）
+ * - 動き・速さ（と精度）・音の特徴量・ラベルを、届いた順にためて Recording にできる
+ * - 速さの付いていない位置は残さない（判定で使わないため）
+ * - 生の音は、スイッチがオフなら残さない（他人の声を残さない）。オンでも上限の長さで止まり、特徴量は残り続ける
+ *
+ * 単体テスト：イベントと判定の結果を手で作って渡す。記録を再生して元の判定に戻るかは、
+ * 結合テスト tests/integration/replay.test.ts で確かめる。
+ */
+import assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
+import type { PipelineTick } from '../../src/core/pipeline.ts'
+import { Recorder } from '../../src/sensors/recorder.ts'
+
+const motionEvent = (t: number) =>
+  ({ kind: 'motion', t, accel: { x: 0, y: 0, z: 9.8 }, rotationRate: { x: 0, y: 0, z: 0 } }) as const
+const audioEvent = (t: number, length: number) => ({ kind: 'audio', t, sampleRate: 1000, samples: new Float32Array(length).fill(0.5) }) as const
+/** 音の特徴量だけを持つ、判定の結果の偽物 */
+const tick = (t: number) => ({ audio: { t, rmsDb: -40, centroidHz: 1000, highRatio: 0.1, fluxDb: 1, snrDb: 1 } }) as unknown as PipelineTick
+
+describe('Recorder：ためて Recording にする', () => {
+  it('動き・速さ・音の特徴量・ラベルをためる。速さの付いていない位置は残さない', () => {
+    const recorder = new Recorder(1000)
+    recorder.labels.switchTo('foot', 0)
+    recorder.onEvent(motionEvent(0.1))
+    recorder.onEvent({ kind: 'speed', t: 1, speedMps: 1.3, accuracyM: 6 })
+    recorder.onEvent({ kind: 'speed', t: 2, speedMps: null })
+    recorder.onTick(tick(0.5))
+    recorder.onEvent(motionEvent(2.5))
+
+    const recording = recorder.toRecording()
+    assert.equal(recording.durationSec, 2.5)
+    assert.equal(recording.motion.length, 2)
+    assert.deepEqual(recording.speed, [{ t: 1, speedMps: 1.3, accuracyM: 6 }])
+    assert.equal(recording.audioFeatures?.length, 1)
+    assert.deepEqual(recording.labels, [{ name: 'transport:foot', startSec: 0, endSec: 2.5 }])
+  })
+
+  it('生の音は、スイッチがオフなら残さない（音は空）', () => {
+    const recorder = new Recorder(1000)
+    recorder.onEvent(audioEvent(0, 500))
+    assert.equal(recorder.toRecording().audio.length, 0)
+    assert.equal(recorder.counts.rawAudioSec, 0)
+  })
+
+  it('生の音は、オンなら共通の時計にそろえて残し、上限（秒）で止まる', () => {
+    const recorder = new Recorder(1000, { keepRawAudio: true, maxRawAudioSec: 1 })
+    recorder.onEvent(audioEvent(0.3, 500)) // 0.3秒遅れて届いた：先頭に 300 サンプルの無音を足す
+    recorder.onEvent(audioEvent(0.8, 500)) // 合わせて 1300 サンプル。上限の 1000 で止まる
+    const audio = recorder.toRecording().audio
+    assert.equal(audio.length, 1000)
+    assert.equal(audio[0], 0)
+    assert.equal(audio[300], 0.5)
+    assert.equal(recorder.counts.rawAudioFull, true)
+  })
+})

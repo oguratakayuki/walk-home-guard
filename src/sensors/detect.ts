@@ -42,6 +42,11 @@ export function detect(
         // 0 だけのかたまりは、届いていないとみなす（Android が裏に回ったアプリに渡す無音。health.ts）
         if (hasSound(event.samples)) health.onAudio(event.t + event.samples.length / event.sampleRate)
         break
+      case 'audioFeatures':
+        // 記録モードの記録の再生（#21）。特徴量は、記録したときに音が届いていた時刻のものだけ
+        pipeline.pushAudioFeatures(event.features).forEach(onTick)
+        health.onAudio(event.t)
+        break
       case 'motion':
         pipeline.pushMotion(event).forEach(onTick)
         health.onMotion(event.t)

@@ -40,4 +40,6 @@ export interface SpeedSample {
   t: number
   /** 速さ（m/s）。分からなければ null */
   speedMps: number | null
+  /** 位置の精度（m）。記録モード（#21）で、速さがどれだけ確かかを見るために残す。分からなければ省く */
+  accuracyM?: number
 }

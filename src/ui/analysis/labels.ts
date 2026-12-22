@@ -6,6 +6,7 @@
  * Ruby なら、キーの抜けをテストで確かめるところを、型で約束している。
  */
 import type { Activity } from '../../core/motionActivity.ts'
+import { type EventMark, parseLabelName, type TransportSegment } from '../../sensors/recordingLabels.ts'
 import type { ScenarioName } from '../../sensors/synthetic.ts'
 
 export const SCENARIO_LABELS: Record<ScenarioName, { title: string; expect: string }> = {
@@ -41,4 +42,30 @@ export const ACTIVITY_LABELS: Record<Activity, string> = {
   still: '止まっている',
   vehicle: '乗り物らしい',
   struggle: 'もみ合いらしい',
+}
+
+/** 記録モード（#21）の区間の名前 */
+export const TRANSPORT_SEGMENT_LABELS: Record<TransportSegment, string> = {
+  foot: '徒歩',
+  wait: '待つ',
+  bus: 'バス',
+  train: '電車',
+  car: '車',
+  bicycle: '自転車',
+}
+
+/** 記録モード（#21）の印の名前 */
+export const EVENT_MARK_LABELS: Record<EventMark, string> = {
+  signal_stop: '信号で停止',
+  talked_to: '声をかけられた',
+  chat: '立ち話',
+  ran: '走った',
+}
+
+/** ラベルの name（transport:bus など）を、画面の名前にする。記録モードのラベルでなければ、そのまま */
+export function labelTitle(name: string): string {
+  const parsed = parseLabelName(name)
+  if (parsed === null) return name
+  // 'segment' in parsed で、区間か印かを見分ける（型も絞り込まれる）
+  return 'segment' in parsed ? TRANSPORT_SEGMENT_LABELS[parsed.segment] : EVENT_MARK_LABELS[parsed.mark]
 }

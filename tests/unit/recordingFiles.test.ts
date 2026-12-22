@@ -8,6 +8,8 @@
  * - 読めない WAV（8bit・24bit・WAV でないもの）は、理由の分かるメッセージで止まる（黙って変な音を流さない）
  * - CSV は、列の順・見出しの大文字小文字・改行（\r\n）・先頭の BOM・空の行によらず読める。おかしな値は、行番号つきのメッセージで止まる
  * - 加速度の単位が違う（g 単位）・サンプリング周波数が壊れているファイルは止まる（黙って評価を狂わせない）
+ * - 記録モード（#21）のファイル：速さ（精度つき・なし）と音の特徴量の CSV が往復で戻る。生の音がなく、特徴量だけでも読める。
+ *   どちらもなければ止まる。ファイル名（先頭に日時が付いていてもよい）で、どのファイルかを見分けられる
  *
  * 単体テスト：手で組み立てたバイト列・文字列で、形式の扱いを確かめる。
  * 読み込んだ録音を流して、合成データと同じ判定になるかは、結合テスト tests/integration/replay.test.ts で確かめる。
@@ -18,8 +20,13 @@ import type { MotionSample } from '../../src/core/signals.ts'
 import {
   encodeWav16,
   formatLabelsCsv,
+  formatAudioFeaturesCsv,
   formatMotionCsv,
+  formatSpeedCsv,
   loadRecording,
+  parseAudioFeaturesCsv,
+  parseSpeedCsv,
+  recordingFileKind,
   parseLabelsCsv,
   parseMotionCsv,
   parseWav,
@@ -229,5 +236,50 @@ describe('loadRecording・saveRecording：3つのファイルと Recording', () 
   it('ラベルの CSV がなければ、ラベルは空', () => {
     const files = saveRecording({ durationSec: 1, sampleRate: 8000, audio: new Float32Array(8000), motion, labels: [] })
     assert.deepEqual(loadRecording({ wav: files.wav, motionCsv: files.motionCsv }).labels, [])
+  })
+})
+
+describe('記録モードのファイル（#21）：速さ・音の特徴量', () => {
+  it('速さの CSV：往復で戻る。速さの付いていない位置（null）は書かない', () => {
+    const speed = [
+      { t: 1, speedMps: 1.2 },
+      { t: 2, speedMps: null },
+      { t: 3, speedMps: 8.5 },
+    ]
+    assert.deepEqual(parseSpeedCsv(formatSpeedCsv(speed)), [speed[0], speed[2]])
+  })
+
+  it('速さの CSV：精度があれば列を足し、往復で戻る。精度のない行は -1（分からない）', () => {
+    const speed = [
+      { t: 1, speedMps: 1.2, accuracyM: 8 },
+      { t: 2, speedMps: 1.5 },
+    ]
+    assert.match(formatSpeedCsv(speed), /^t,speedMps,accuracyM\n/)
+    assert.deepEqual(parseSpeedCsv(formatSpeedCsv(speed)), [speed[0], { t: 2, speedMps: 1.5, accuracyM: -1 }])
+  })
+
+  it('音の特徴量の CSV：往復で戻る', () => {
+    const features = [{ t: 0.5, rmsDb: -40.5, centroidHz: 1200, highRatio: 0.12, fluxDb: 2.5, snrDb: 1.1 }]
+    assert.deepEqual(parseAudioFeaturesCsv(formatAudioFeaturesCsv(features)), features)
+  })
+
+  it('生の音がなく、音の特徴量だけでも読める。音は空で、長さは特徴量と動きの長い方', () => {
+    const features = [{ t: 0.5, rmsDb: -40, centroidHz: 1000, highRatio: 0.1, fluxDb: 1, snrDb: 1 }]
+    const loaded = loadRecording({ audioFeaturesCsv: formatAudioFeaturesCsv(features), motionCsv: formatMotionCsv(motion) })
+    assert.equal(loaded.audio.length, 0)
+    assert.deepEqual(loaded.audioFeatures, features)
+    assert.equal(loaded.durationSec, Math.max(0.5, motion.at(-1)!.t))
+  })
+
+  it('音のファイル（WAV・特徴量）がどちらもなければ、理由の分かるメッセージで止まる', () => {
+    assert.throws(() => loadRecording({ motionCsv: formatMotionCsv(motion) }), /音のファイルがない/)
+  })
+
+  it('ファイル名で、どのファイルかを見分ける。先頭に日時が付いていてもよい。知らない名前は null', () => {
+    assert.equal(recordingFileKind('2026-12-23_0810_motion.csv'), 'motionCsv')
+    assert.equal(recordingFileKind('Speed.CSV'), 'speedCsv')
+    assert.equal(recordingFileKind('x_audio-features.csv'), 'audioFeaturesCsv')
+    assert.equal(recordingFileKind('audio.wav'), 'wav')
+    assert.equal(recordingFileKind('notes.txt'), null)
   })
 })

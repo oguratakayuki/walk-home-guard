@@ -5,7 +5,9 @@
  * 録音したファイル（音の WAV ＋ 動きの CSV）や合成したシナリオを流して、実機なしで同じ計算を試せる。
  * - 流すと、0.5秒ごとに「異常スコア」と「警戒レベル」の列が、最後まで途切れずに得られる
  * - 録音ファイルにして読み込んでも、合成データをそのまま流したときと同じ判定になる
- *   （記録モード（M4）で録ったデータで、閾値などを評価できる前提）
+ *   （記録モード（#21）で録ったデータで、閾値などを評価できる前提）
+ * - 記録モードの記録（生の音を残さず、音の特徴量・動き・速さ・ラベルだけ）を書き出して読み込んでも、
+ *   記録したときと同じ判定（動き・移動手段・異常スコア・警戒レベル）に戻る
  *
  * [このファイルが担保すること]
  * 合成シナリオを WAV ＋ CSV に保存し、読み込み直して、実機と同じ経路
@@ -18,6 +20,10 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import type { AlertState } from '../../src/core/alertLevel.ts'
+import { DetectionPipeline, type PipelineTick } from '../../src/core/pipeline.ts'
+import { detect } from '../../src/sensors/detect.ts'
+import { PlaybackSource } from '../../src/sensors/PlaybackSource.ts'
+import { Recorder } from '../../src/sensors/recorder.ts'
 import { loadRecording, saveRecording } from '../../src/sensors/recordingFiles.ts'
 import { SCENARIOS, type ScenarioName, synthesizeScenario } from '../../src/sensors/synthetic.ts'
 import { runRecording } from './scenario.ts'
@@ -62,4 +68,41 @@ describe('機能3：リプレイ — 録音ファイル（WAV ＋ CSV）にし�
       })
     })
   }
+})
+
+describe('機能3：リプレイ — 記録モードの記録（音は特徴量だけ）を流す（#21）', () => {
+  it('busWaitAndRide を記録して書き出し、読み込み直して流すと、記録したときと同じ判定に戻る', async () => {
+    // 記録したとき：実機と同じく、入力のイベントを Recorder とパイプラインの両方に渡す
+    const original = synthesizeScenario('busWaitAndRide')
+    const recorder = new Recorder(original.sampleRate)
+    recorder.labels.switchTo('foot', 0)
+    const recordedTicks: PipelineTick[] = []
+    const pipeline = new DetectionPipeline(original.sampleRate)
+    const source = new PlaybackSource('device-like', original, { speed: Infinity })
+    await detect(
+      { name: source.name, stop: () => source.stop(), start: (listener) => source.start((e) => (recorder.onEvent(e), listener(e))) },
+      pipeline,
+      (tick) => {
+        recorder.onTick(tick)
+        recordedTicks.push(tick)
+      },
+    )
+
+    const files = saveRecording(recorder.toRecording())
+    assert.equal(files.wav, undefined) // 生の音は書き出さない
+    const replayed = await runRecording(loadRecording(files))
+
+    // 最後の 0.5秒は、記録の側では動きの特徴量が締まらずに出ないことがあるので、短い方にそろえて比べる
+    const n = Math.min(recordedTicks.length, replayed.ticks.length)
+    assert.ok(n >= recordedTicks.length - 1)
+    for (let i = 0; i < n; i++) {
+      const [a, b] = [recordedTicks[i], replayed.ticks[i]]
+      assert.equal(b.t, a.t)
+      assert.equal(b.activity, a.activity, `t=${a.t} の動き`)
+      assert.equal(b.transport.mode, a.transport.mode, `t=${a.t} の移動手段`)
+      assert.equal(b.alert.level, a.alert.level, `t=${a.t} の警戒レベル`)
+      // CSV に書くと小数の桁で丸められることはない（JavaScript の数値の文字列は、読み戻すと同じ値になる）
+      assert.equal(b.anomaly.d2, a.anomaly.d2, `t=${a.t} の d²`)
+    }
+  })
 })

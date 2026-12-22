@@ -1,19 +1,22 @@
 /**
- * 録音ファイル（音の WAV ＋ 動きの CSV ＋ 正解ラベルの CSV）と、Recording の読み書き。
+ * 記録のファイル（音の WAV か音の特徴量の CSV ＋ 動きの CSV ＋ 速さの CSV ＋ ラベルの CSV）と、Recording の読み書き。
  *
- * 記録モード（M4）で自分が録ったデータを、PlaybackSource でリプレイするために使う。
+ * 記録モード（#21）で自分が録ったデータを、PlaybackSource でリプレイするために使う。
  * 読み込んだ Recording は、合成データと同じ形なので、同じ経路（PlaybackSource → detect）で流せる。
  *
  * | ファイル | 形式 |
  * |---|---|
- * | 音 | WAV（RIFF）。16bit 整数か 32bit 浮動小数点。2ch 以上は平均してモノラルにする |
+ * | 音（どちらか） | WAV（RIFF）。16bit 整数か 32bit 浮動小数点。2ch 以上は平均してモノラルにする |
+ * | 音の特徴量（どちらか） | CSV。見出し `t,rmsDb,centroidHz,highRatio,fluxDb,snrDb`。記録モードは、ふつうは生の音を残さず、これを残す |
  * | 動き | CSV。見出し `t,ax,ay,az,gx,gy,gz`（列の順は自由）。t は秒、加速度は重力込みの m/s²、ジャイロは度/秒 |
- * | 正解ラベル（任意） | CSV。見出し `name,startSec,endSec` |
+ * | 速さ（任意） | CSV。見出し `t,speedMps`、任意で `accuracyM`。速さの付いていない位置は残さない |
+ * | ラベル（任意） | CSV。見出し `name,startSec,endSec`（正解の区間・記録中に付けた印。recordingLabels.ts） |
  *
  * 形式を選んだ理由は docs/design/adr-002-sensor-source.md。
  * ファイルの読み込み（File・fetch）はしない。バイト列・文字列を受け取るだけにして、Node のテストでも動かせるようにする。
  */
-import type { MotionSample } from '../core/signals.ts'
+import type { AudioFeatures } from '../core/audioFeatures.ts'
+import type { MotionSample, SpeedSample } from '../core/signals.ts'
 import type { Label, Recording } from './SensorSource.ts'
 
 export interface WavAudio {
@@ -204,28 +207,105 @@ export function formatLabelsCsv(labels: readonly Label[]): string {
   return ['name,startSec,endSec', ...labels.map((l) => `${l.name},${l.startSec},${l.endSec}`)].join('\n') + '\n'
 }
 
+const SPEED_COLUMNS = ['t', 'speedMps'] as const
+
+/** 速さの CSV を読む。見出し `t,speedMps`、任意で `accuracyM` */
+export function parseSpeedCsv(text: string): SpeedSample[] {
+  const rows = parseCsv(text, SPEED_COLUMNS)
+  const header = splitCells(splitLines(text)[0]?.line.toLowerCase() ?? '')
+  const accuracy = header.includes('accuracym') ? parseCsv(text, ['accuracyM']).map((r) => r.values[0]) : null
+  return rows.map(({ values: [t, speedMps] }, i) => (accuracy ? { t, speedMps, accuracyM: accuracy[i] } : { t, speedMps }))
+}
+
+/** 速さを CSV にする。速さの付いていない位置（null）は書かない（判定でも使わないため） */
+export function formatSpeedCsv(speed: readonly SpeedSample[]): string {
+  const known = speed.filter((s) => s.speedMps !== null)
+  const withAccuracy = known.some((s) => s.accuracyM !== undefined)
+  const header = withAccuracy ? 't,speedMps,accuracyM' : 't,speedMps'
+  // 精度のない行が混じったら、精度の列は -1（分からない）にする（空のセルは読めないため）
+  const lines = known.map((s) => (withAccuracy ? `${s.t},${s.speedMps},${s.accuracyM ?? -1}` : `${s.t},${s.speedMps}`))
+  return [header, ...lines].join('\n') + '\n'
+}
+
+/** 音の特徴量の CSV の見出し（AudioFeatures のキーの順） */
+const AUDIO_FEATURE_COLUMNS = ['t', 'rmsDb', 'centroidHz', 'highRatio', 'fluxDb', 'snrDb'] as const
+
+/** 音の特徴量の CSV を読む */
+export function parseAudioFeaturesCsv(text: string): AudioFeatures[] {
+  return parseCsv(text, AUDIO_FEATURE_COLUMNS).map(({ values: [t, rmsDb, centroidHz, highRatio, fluxDb, snrDb] }) => ({
+    t,
+    rmsDb,
+    centroidHz,
+    highRatio,
+    fluxDb,
+    snrDb,
+  }))
+}
+
+/** 音の特徴量を CSV にする */
+export function formatAudioFeaturesCsv(features: readonly AudioFeatures[]): string {
+  const lines = features.map((f) => AUDIO_FEATURE_COLUMNS.map((column) => f[column]).join(','))
+  return [AUDIO_FEATURE_COLUMNS.join(','), ...lines].join('\n') + '\n'
+}
+
+/** 記録のファイルの中身。音は wav（生の音）か audioFeaturesCsv（特徴量）の少なくともどちらか */
 export interface RecordingFiles {
-  wav: ArrayBuffer
+  wav?: ArrayBuffer
+  audioFeaturesCsv?: string
   motionCsv: string
+  speedCsv?: string
   labelsCsv?: string
 }
 
-/** 3つのファイルの中身から、Recording を作る。長さは、音と動きの長い方 */
+/**
+ * 特徴量だけの記録で、Recording に入れるサンプリング周波数（Hz）。生の音がないので計算には使わないが、
+ * パイプラインは周波数を受け取って作るので、マイクの値（48kHz）にそろえる
+ */
+export const FEATURES_ONLY_SAMPLE_RATE = 48000
+
+/** ファイルの中身から、Recording を作る。長さは、音・音の特徴量・動きのいちばん長いもの */
 export function loadRecording(files: RecordingFiles): Recording {
-  const { sampleRate, samples } = parseWav(files.wav)
+  if (files.wav === undefined && files.audioFeaturesCsv === undefined) {
+    throw new Error('音のファイルがない（WAV か、音の特徴量の CSV のどちらかが要る）')
+  }
+  const wav = files.wav === undefined ? null : parseWav(files.wav)
+  const audioFeatures = files.audioFeaturesCsv === undefined ? undefined : parseAudioFeaturesCsv(files.audioFeaturesCsv)
   const motion = parseMotionCsv(files.motionCsv)
+  const speed = files.speedCsv === undefined ? undefined : parseSpeedCsv(files.speedCsv)
   const labels = files.labelsCsv === undefined ? [] : parseLabelsCsv(files.labelsCsv)
-  const durationSec = Math.max(samples.length / sampleRate, motion.at(-1)?.t ?? 0)
-  return { durationSec, sampleRate, audio: samples, motion, labels }
+  const sampleRate = wav?.sampleRate ?? FEATURES_ONLY_SAMPLE_RATE
+  const audio = wav?.samples ?? new Float32Array(0)
+  const durationSec = Math.max(audio.length / sampleRate, audioFeatures?.at(-1)?.t ?? 0, motion.at(-1)?.t ?? 0)
+  return { durationSec, sampleRate, audio, audioFeatures, motion, speed, labels }
 }
 
-/** Recording を、3つのファイルの中身にする。音は 16bit にするので、わずかに丸められる */
-export function saveRecording(recording: Recording): Required<RecordingFiles> {
-  return {
-    wav: encodeWav16(recording.audio, recording.sampleRate),
-    motionCsv: formatMotionCsv(recording.motion),
-    labelsCsv: formatLabelsCsv(recording.labels),
-  }
+/** Recording を、ファイルの中身にする。音は 16bit にするので、わずかに丸められる。ないもの（空の音など）は省く */
+export function saveRecording(recording: Recording): RecordingFiles {
+  const files: RecordingFiles = { motionCsv: formatMotionCsv(recording.motion), labelsCsv: formatLabelsCsv(recording.labels) }
+  if (recording.audio.length > 0) files.wav = encodeWav16(recording.audio, recording.sampleRate)
+  if (recording.audioFeatures) files.audioFeaturesCsv = formatAudioFeaturesCsv(recording.audioFeatures)
+  if (recording.speed) files.speedCsv = formatSpeedCsv(recording.speed)
+  return files
+}
+
+/** 書き出すときのファイル名。読み込むときも、この名前（の終わり）でどのファイルかを見分ける */
+export const RECORDING_FILE_NAMES = {
+  wav: 'audio.wav',
+  audioFeaturesCsv: 'audio-features.csv',
+  motionCsv: 'motion.csv',
+  speedCsv: 'speed.csv',
+  labelsCsv: 'labels.csv',
+} as const satisfies Record<keyof RecordingFiles, string>
+
+/**
+ * ファイル名から、記録のどのファイルかを見分ける。先頭に日時などが付いていてもよい（例：2026-12-23_motion.csv）。
+ * 見分けられなければ null
+ */
+export function recordingFileKind(fileName: string): keyof RecordingFiles | null {
+  const lower = fileName.toLowerCase()
+  // Object.entries は [キー, 値] の組の配列。Ruby の hash.to_a
+  const found = Object.entries(RECORDING_FILE_NAMES).find(([, name]) => lower.endsWith(name))
+  return found ? (found[0] as keyof RecordingFiles) : null
 }
 
 interface CsvRow {

@@ -109,6 +109,14 @@ export class DetectionPipeline {
     return this.audioExtractor.push(samples).flatMap((f) => this.arrive(this.pendingAudio, f))
   }
 
+  /**
+   * 求め済みの音の特徴量（0.5秒分）を渡す。返すものは pushAudio と同じ。
+   * 記録モード（#21）は生の音を残さず特徴量だけを残すので、その記録を再生するときに使う
+   */
+  pushAudioFeatures(features: AudioFeatures): PipelineTick[] {
+    return this.arrive(this.pendingAudio, features)
+  }
+
   /** 動きのサンプル（加速度・ジャイロ1回分）を渡す。返すものは pushAudio と同じ */
   pushMotion(sample: MotionSample): PipelineTick[] {
     return this.motionExtractor.push(sample).flatMap((f) => this.arrive(this.pendingMotion, f))

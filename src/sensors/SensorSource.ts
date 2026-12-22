@@ -6,6 +6,7 @@
  * Ruby でいえば、同じメソッド（start / stop）を持つクラスを差し替えるダックタイピングを、
  * 型で約束したもの。
  */
+import type { AudioFeatures } from '../core/audioFeatures.ts'
 import type { MotionSample, SpeedSample } from '../core/signals.ts'
 
 /** 音のかたまり。マイクからは一定の長さ（例：1024 サンプル）ずつ届く */
@@ -30,6 +31,16 @@ export interface SpeedEvent extends SpeedSample {
 }
 
 /**
+ * 求め済みの音の特徴量（0.5秒分）。記録モード（#21）の記録を再生するときだけ流れる（生の音を残さないため）。
+ * t は特徴量のまとまりの終わりの時刻
+ */
+export interface AudioFeaturesEvent {
+  kind: 'audioFeatures'
+  t: number
+  features: AudioFeatures
+}
+
+/**
  * 入力が生きていることの知らせ。一定の間隔で流す。
  * 外部の BLE センサーで、接続が途切れたこと（知らせが来なくなったこと）を検知するために使う。
  */
@@ -45,7 +56,7 @@ export interface HeartbeatEvent {
  * `if (event.kind === 'audio')` と書くと、その中では TypeScript が event を AudioChunk として扱い、
  * event.samples を使えるようになる（型の絞り込み）。Ruby の case/in のパターンマッチに近い。
  */
-export type SensorEvent = AudioChunk | MotionEvent | SpeedEvent | HeartbeatEvent
+export type SensorEvent = AudioChunk | AudioFeaturesEvent | MotionEvent | SpeedEvent | HeartbeatEvent
 
 export type SensorListener = (event: SensorEvent) => void
 
@@ -77,7 +88,10 @@ export interface Label {
 export interface Recording {
   durationSec: number
   sampleRate: number
+  /** 生の音。記録モードで生の音を残さなかったときは空（長さ 0）で、audioFeatures を使う */
   audio: Float32Array
+  /** 求め済みの音の特徴量（#21）。あれば、生の音の代わりにこれを流す */
+  audioFeatures?: AudioFeatures[]
   motion: MotionSample[]
   /** 移動の速さ（#82）。ないときは、位置が取れなかった場合と同じに扱う（動きだけで判定する） */
   speed?: SpeedSample[]

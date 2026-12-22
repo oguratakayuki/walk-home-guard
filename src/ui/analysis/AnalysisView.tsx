@@ -2,7 +2,7 @@
  * 解析ビュー（機能11）。合成シナリオを再生し、内部の計算を目で見て確かめる画面。
  *
  * 画面の上から：
- * 1. シナリオと速さを選んで「再生」
+ * 1. シナリオ（または記録したファイル。#21）と速さを選んで「再生」
  * 2. 正解の区間ごとの反応（何秒で Lv.1・Lv.2 になったか）
  * 3. グラフ：異常スコアと閾値の線／音と動きのまとまりごとのスコア／警戒レベル／選んだ特徴量の値と z スコア
  * 4. 選んだ時刻の中身（TickDetail）。グラフか履歴をタップすると、その時刻を選べる
@@ -12,12 +12,14 @@
  */
 import { useMemo, useState } from 'react'
 import { FEATURE_NAMES } from '../../core/featureVector.ts'
+import { loadRecording, type RecordingFiles, recordingFileKind } from '../../sensors/recordingFiles.ts'
+import type { Recording } from '../../sensors/SensorSource.ts'
 import { SCENARIOS, type ScenarioName } from '../../sensors/synthetic.ts'
 import { extent, type Point } from './chartGeometry.ts'
 import type { ChartBand } from './TimeChart.tsx'
 import { TimeChart } from './TimeChart.tsx'
 import { TickDetail } from './TickDetail.tsx'
-import { FEATURE_LABELS, SCENARIO_LABELS } from './labels.ts'
+import { FEATURE_LABELS, labelTitle, SCENARIO_LABELS } from './labels.ts'
 import { buildEvents, describeEvent, featureSeries, labelReactions, levelSeries, SCORE_LINES, SCORE_RANGE, scoreSeries } from './timeline.ts'
 import { DevicePanel } from './DevicePanel.tsx'
 import { LogPanel } from './LogPanel.tsx'
@@ -47,12 +49,28 @@ const SCENARIO_NAMES = Object.keys(SCENARIOS) as ScenarioName[]
 /** スコアの縦軸の目盛りの文字。log10(比) を「×比」に戻して出す（0 → ×1、1 → ×10） */
 const ratioFormat = (v: number) => `×${Number((10 ** v).toPrecision(1))}`
 
+/** 選んだファイル（記録モードで書き出したもの）を読み、Recording にする。知らない名前のファイルは無視する */
+async function readRecording(files: FileList): Promise<Recording> {
+  const contents: Partial<RecordingFiles> = {}
+  // FileList は配列ではないので、Array.from で配列にしてから回す（Ruby の to_a）
+  for (const file of Array.from(files)) {
+    const kind = recordingFileKind(file.name)
+    if (kind === 'wav') contents.wav = await file.arrayBuffer()
+    else if (kind !== null) contents[kind] = await file.text()
+  }
+  if (contents.motionCsv === undefined) throw new Error('motion.csv（動き）が選ばれていない')
+  return loadRecording({ ...contents, motionCsv: contents.motionCsv })
+}
+
 export function AnalysisView() {
-  const [scenario, setScenario] = useState<ReplayInput>('suddenRunAndScream')
+  // 'file' は「記録したファイルを開く」（#21）
+  const [scenario, setScenario] = useState<ReplayInput | 'file'>('suddenRunAndScream')
+  const [fileRecording, setFileRecording] = useState<{ name: string; recording: Recording } | null>(null)
+  const [fileError, setFileError] = useState<string | null>(null)
   const [speed, setSpeed] = useState(10)
   const [featureIndex, setFeatureIndex] = useState(0)
   const [cursorT, setCursorT] = useState<number | null>(null)
-  const { status, recording, device, health, log, error, ticks, play, stop } = useReplay()
+  const { status, recording, device, health, log, error, ticks, play, playRecording, stop } = useReplay()
 
   // useMemo は、[] の中の値が変わったときだけ計算し直す（描き直しのたびに全部を作り直さない）。
   // Ruby の @series ||= ... に近いが、ticks が変われば作り直す
@@ -67,7 +85,7 @@ export function AnalysisView() {
   const lastT = ticks.at(-1)?.t ?? 0
   const durationSec = recording?.durationSec ?? (scenario === 'device' ? Math.max(60, Math.ceil((lastT + 10) / 30) * 30) : 90)
   const isDevice = scenario === 'device'
-  const bands: ChartBand[] = labels.map((l) => ({ from: l.startSec, to: l.endSec, label: l.name }))
+  const bands: ChartBand[] = labels.map((l) => ({ from: l.startSec, to: l.endSec, label: labelTitle(l.name) }))
   const cursorTick = cursorT === null ? undefined : ticks.find((tick) => tick.t === cursorT)
   const playing = status === 'preparing' || status === 'playing'
   const featureName = FEATURE_NAMES[featureIndex]
@@ -77,7 +95,17 @@ export function AnalysisView() {
 
   const start = () => {
     setCursorT(null)
-    play(scenario, speed)
+    if (scenario !== 'file') play(scenario, speed)
+    else if (fileRecording) playRecording(fileRecording.name, fileRecording.recording, speed)
+  }
+
+  const chooseFiles = (files: FileList | null) => {
+    setFileRecording(null)
+    setFileError(null)
+    if (!files || files.length === 0) return
+    readRecording(files)
+      .then((rec) => setFileRecording({ name: `file:${files[0].name}`, recording: rec }))
+      .catch((e: unknown) => setFileError(e instanceof Error ? e.message : String(e)))
   }
 
   return (
@@ -86,8 +114,9 @@ export function AnalysisView() {
         <label>
           シナリオ
           {/* select の値が変わったら、選んだ値で状態を更新する（Rails のフォームと違い、送信なしで画面に反映される） */}
-          <select value={scenario} onChange={(e) => setScenario(e.target.value as ReplayInput)} disabled={playing}>
+          <select value={scenario} onChange={(e) => setScenario(e.target.value as ReplayInput | 'file')} disabled={playing}>
             <option value="device">この端末のマイクとセンサー（実機）</option>
+            <option value="file">記録したファイルを開く（記録モード）</option>
             {SCENARIO_NAMES.map((name) => (
               <option key={name} value={name}>
                 {SCENARIO_LABELS[name].title}
@@ -110,16 +139,29 @@ export function AnalysisView() {
             停止
           </button>
         ) : (
-          <button type="button" onClick={start}>
+          <button type="button" onClick={start} disabled={scenario === 'file' && fileRecording === null}>
             再生
           </button>
         )}
       </section>
 
+      {scenario === 'file' && (
+        <section className="controls">
+          <label>
+            ファイル（motion.csv と audio-features.csv か audio.wav。speed.csv・labels.csv もあれば）
+            <input type="file" multiple accept=".csv,.wav" onChange={(e) => chooseFiles(e.target.files)} disabled={playing} />
+          </label>
+          {fileError && <p className="note">⚠️ 読めませんでした：{fileError}</p>}
+          {fileRecording && <p className="note">✅ {Math.round(fileRecording.recording.durationSec)}秒の記録（ラベル {fileRecording.recording.labels.length} 件）</p>}
+        </section>
+      )}
+
       <p className="note">
         {isDevice
           ? '「再生」を押すと、マイクの許可を求められます。許可すると、この端末のマイクと加速度・ジャイロで計測を始めます。'
-          : `期待：${SCENARIO_LABELS[scenario].expect}。最初の約60秒は、普段の状態を覚える時間（キャリブレーション）です。`}
+          : scenario === 'file'
+            ? '記録したファイルを、実機と同じ計算で流します。ラベルの区間は、グラフに帯で出ます。'
+            : `期待：${SCENARIO_LABELS[scenario].expect}。最初の約60秒は、普段の状態を覚える時間（キャリブレーション）です。`}
         {status === 'preparing' && ' 準備中…'}
         {status === 'playing' && ` ${isDevice ? '計測中' : '再生中'}… ${lastT}秒`}
         {status === 'stopped' && ' 停止しました。'}
@@ -133,7 +175,7 @@ export function AnalysisView() {
         <ul className="reactions">
           {reactions.map((r) => (
             <li key={r.label.name}>
-              正解の区間「{r.label.name}」（{r.label.startSec}〜{r.label.endSec}秒）：
+              区間「{labelTitle(r.label.name)}」（{r.label.startSec}〜{r.label.endSec}秒）：
               Lv.1 まで {delayText(r.lv1DelaySec)}・Lv.2 まで {delayText(r.lv2DelaySec)}
             </li>
           ))}

@@ -60,14 +60,16 @@ flowchart TD
 | `SensorEvent` | 同上 | `kind` で見分ける3種類：`audio`（音のかたまり）・`motion`（加速度とジャイロ1回分）・`heartbeat`（入力が生きている知らせ、既定は1秒ごと） |
 | `MotionSample` | `src/core/signals.ts` | 時刻（秒）・重力込みの加速度（m/s²）・回転の速さ（度/秒）。特徴量の計算も使うので core に置く |
 | `Recording` | `src/sensors/SensorSource.ts` | 録った・合成したデータ一式（音・動き・正解ラベル） |
-| `PlaybackSource` | `src/sensors/PlaybackSource.ts` | `Recording` を流す。`speed` は 1 で等倍、`Infinity` で待たずに流す。音は 1024 サンプルずつ |
+| `PlaybackSource` | `src/sensors/PlaybackSource.ts` | `Recording` を流す。`speed` は 1 で等倍、`Infinity` で待たずに流す。音は 1024 サンプルずつ。音の特徴量だけの記録（#21）なら、特徴量を 0.5秒ごとに流す（パイプラインの `pushAudioFeatures`） |
 | `MicSource` | `src/sensors/MicSource.ts` | 実機のマイク。自動の加工をオフにし、AudioWorklet（`public/audio/capture-processor.js`）から 1024 サンプルずつ、共通の時計の時刻を付けて流す。止められたら自動で再開する。設定・周波数・再開の回数を `info` に持つ |
 | `MotionSource` | `src/sensors/MotionSource.ts` | 実機の加速度・ジャイロ（`devicemotion`）。`toMotionSample`（`deviceMotion.ts`）で `MotionSample` にする。届いた周波数を `info` に持つ |
 | `LocationSource` | `src/sensors/LocationSource.ts` | 実機の移動の速さ（#82）。`@capacitor/geolocation` で 1秒ごとに位置を受け取り、GPS が直接はかった速さ（`coords.speed`）だけを `SpeedEvent` にして流す。緯度経度はここで捨てる（[ADR-003](design/adr-003-location-history.md) の ①）。許可がない・おおよその位置だけのときは流さない |
 | `DeviceSource` | `src/sensors/DeviceSource.ts` | `MicSource`・`MotionSource`・`LocationSource` を1本にまとめ、共通の時計（計測開始からの秒）と 1秒ごとのハートビートを持つ。時刻のそろえ方は [ADR-005](design/adr-005-live-input-timing.md) |
 | `startKeepAlive()`・`stopKeepAlive()` | `src/sensors/keepAlive.ts` | アプリ版でだけ、画面を消しても計測を続ける仕組み（フォアグラウンドサービスと、WebView に「見えている」と思わせる。[ADR-004](design/adr-004-background-webview.md)）をオン・オフする。`DeviceSource` が、マイクと位置の許可を得た直後にオンにし、停止で戻す。位置の許可があれば、サービスの種類に「位置」も足す（画面を消しても速さが届く） |
 | `synthesize()`・`SCENARIOS` | `src/sensors/synthetic.ts` | 区間（動き × 音 × ラベル）を並べて `Recording` を作る。種を固定すると毎回同じデータになる |
-| `loadRecording()`・`saveRecording()` | `src/sensors/recordingFiles.ts` | 録音ファイル（WAV ＋ CSV）と `Recording` を読み書きする。形式は下の「録音ファイルの形式」 |
+| `loadRecording()`・`saveRecording()` | `src/sensors/recordingFiles.ts` | 記録のファイル（WAV か音の特徴量の CSV ＋ 動き・速さ・ラベルの CSV）と `Recording` を読み書きする。形式は下の「録音ファイルの形式」 |
+| `Recorder` | `src/sensors/recorder.ts` | 記録モード（#21）で、入力のイベントと判定の結果から、動き・速さ・音の特徴量（・スイッチがオンなら生の音）をためて `Recording` にする |
+| `LabelTimeline` | `src/sensors/recordingLabels.ts` | 記録中のボタンから、移動の区間（徒歩・待つ・バス・電車・車・自転車）と印（信号で停止など）のラベルを作る。区間は #57 の「移動の区切りと手段」と同じ形 |
 
 ## 検知のパイプライン ✅
 
@@ -118,13 +120,17 @@ flowchart TD
 
 ## 録音ファイルの形式 ✅
 
-記録モード（M4）で自分が録ったデータを、リプレイで流すための形式です。別のアプリで録ったファイルも、形式が合えば読めます。
+記録モード（#21）で自分が録ったデータを、リプレイで流すための形式です。別のアプリで録ったファイルも、形式が合えば読めます。解析ビューの「記録したファイルを開く」で、まとめて選べます。どのファイルかは、名前の終わりで見分けます（先頭に日時などが付いていてもよい）。
 
-| ファイル | 形式 | 例 |
+| ファイル | 形式 | 名前の終わり |
 |---|---|---|
-| 音 | WAV[^wav]。16bit 整数か 32bit 浮動小数点。2ch 以上は平均してモノラルにする | `walk-01.wav` |
-| 動き | CSV[^csv]。見出し `t,ax,ay,az,gx,gy,gz`（列の順は自由）。t は秒、加速度は重力込みの m/s²、ジャイロは度/秒 | `walk-01-motion.csv` |
-| 正解ラベル（任意） | CSV。見出し `name,startSec,endSec` | `walk-01-labels.csv` |
+| 音（どちらか） | WAV[^wav]。16bit 整数か 32bit 浮動小数点。2ch 以上は平均してモノラルにする | `audio.wav` |
+| 音の特徴量（どちらか） | CSV[^csv]。見出し `t,rmsDb,centroidHz,highRatio,fluxDb,snrDb`。記録モードは、ふつうは生の音を残さず、これを残す | `audio-features.csv` |
+| 動き | CSV。見出し `t,ax,ay,az,gx,gy,gz`（列の順は自由）。t は秒、加速度は重力込みの m/s²、ジャイロは度/秒 | `motion.csv` |
+| 速さ（任意） | CSV。見出し `t,speedMps`、任意で `accuracyM`（位置の精度）。速さの付いていない位置は書かない。緯度経度は持たない | `speed.csv` |
+| ラベル（任意） | CSV。見出し `name,startSec,endSec`。記録中のボタンの区間は `transport:bus`、印は `event:signal_stop` のような名前 | `labels.csv` |
+
+- **音の特徴量だけの記録**：生の音を残さなくても、特徴量をそのままパイプラインに渡すので、手元で警戒レベルまで同じ計算で再生できます。合成シナリオ（バスを待って乗る）を特徴量だけで記録し、書き出して読み込み直すと、0.5秒ごとの動き・移動手段・d²・警戒レベルが、記録したときと完全に一致しました（`tests/integration/replay.test.ts`）。
 
 - **読めるもの**：WAV は、曲名などの余分なチャンク[^chunk]・拡張形式・録音の途中で止まって長さが壊れたもの（ある分だけ読む）。CSV は、見出しの大文字小文字の違い・`\r\n` の改行・Excel が付ける BOM[^bom]・空の行。
 - **読めないもの**：理由の分かるメッセージで止まります。黙って変な値を流すと、検知の結果を誤って評価してしまうためです。
@@ -164,7 +170,7 @@ flowchart TD
   - **移動の履歴**：学習期間を始めるときに本人がオンにした場合だけ、間引いた位置を端末の中に 8週間置きます。それより古いものは「いつものルート」にまとめてから消します。すべて消すボタンを置きます。
 - 「現在地をコピー」「共有シートを開く」を押したときの位置は、これまでどおり保存しません。
 - 外部への通信は、地図アプリへのリンクと、ユーザーが自分で開く共有シートだけです。
-- **記録モード**（🔜）：自分のテストデータを作るときだけ、明示的にオンにして生の音声と IMU を端末に保存します。リプレイの素材にするためです。屋外では他人の声が入るので、自分の声や、人のいない場所での録音に限ります。
+- **記録モード**（#21、作成中）：自分のテストデータを作るときだけ、明示的にオンにして、動き（IMU）・速さ・音の特徴量・ラベルを端末に残します。リプレイの素材にするためです。生の音声は、別のスイッチをオンにしたときだけ（上限 5分）残します。屋外では他人の声が入るので、自分の声や、人のいない場所に限ります。
 
 ## 用語
 

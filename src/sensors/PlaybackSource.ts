@@ -5,7 +5,7 @@
  * - speed = 10：10倍の速さで流す
  * - speed = Infinity：待たずに一気に流す（テスト・まとめての評価）
  *
- * 音・動き・ハートビートは、時刻の順に混ぜて流す。実機でも、音のかたまりと加速度のイベントは
+ * 音（生の音か、求め済みの音の特徴量。#21）・動き・速さ・ハートビートは、時刻の順に混ぜて流す。実機でも、音のかたまりと加速度のイベントは
  * 交互に届くので、受け取る側が同じ順番を前提にできる。
  */
 import type { AudioChunk, Recording, SensorEvent, SensorListener, SensorSource } from './SensorSource.ts'
@@ -64,8 +64,12 @@ export class PlaybackSource implements SensorSource {
    * 長い録音でもメモリを使いすぎない。
    */
   private *events(): Generator<SensorEvent> {
-    const { audio, sampleRate, motion, durationSec } = this.recording
+    const { sampleRate, motion, durationSec } = this.recording
     const speed = this.recording.speed ?? []
+    const features = this.recording.audioFeatures ?? []
+    // 特徴量があれば、生の音は流さない（特徴量だけの記録では、生の音は空）
+    const audio = features.length > 0 ? new Float32Array(0) : this.recording.audio
+    let featuresIndex = 0
     let audioIndex = 0
     let motionIndex = 0
     let speedIndex = 0
@@ -73,10 +77,11 @@ export class PlaybackSource implements SensorSource {
 
     while (true) {
       const audioT = audioIndex < audio.length ? audioIndex / sampleRate : Infinity
+      const featuresT = featuresIndex < features.length ? features[featuresIndex].t : Infinity
       const motionT = motionIndex < motion.length ? motion[motionIndex].t : Infinity
       const speedT = speedIndex < speed.length ? speed[speedIndex].t : Infinity
       const heartbeatT = nextHeartbeat <= durationSec ? nextHeartbeat : Infinity
-      const t = Math.min(audioT, motionT, speedT, heartbeatT)
+      const t = Math.min(audioT, featuresT, motionT, speedT, heartbeatT)
       if (t === Infinity) return
 
       // 同じ時刻なら、ハートビート → 音 → 動き → 速さ の順に流す
@@ -86,6 +91,9 @@ export class PlaybackSource implements SensorSource {
       } else if (t === audioT) {
         yield this.audioChunk(audioIndex)
         audioIndex += this.chunkSize
+      } else if (t === featuresT) {
+        yield { kind: 'audioFeatures', t, features: features[featuresIndex] }
+        featuresIndex += 1
       } else if (t === motionT) {
         yield { kind: 'motion', ...motion[motionIndex] }
         motionIndex += 1

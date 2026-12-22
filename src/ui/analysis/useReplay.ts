@@ -1,5 +1,5 @@
 /**
- * 合成シナリオ、またはこの端末のマイクとセンサーを流し、0.5秒ごとの判定の結果（PipelineTick）を集めるフック。
+ * 合成シナリオ・記録したファイル（#21）、またはこの端末のマイクとセンサーを流し、0.5秒ごとの判定の結果（PipelineTick）を集めるフック。
  *
  * 流れは実機・結合テストと同じ：入力（PlaybackSource・DeviceSource）→ detect → DetectionPipeline。
  * 画面で見た結果が、そのまま tests/integration の結果と一致する。
@@ -38,6 +38,8 @@ export interface Replay {
   ticks: PipelineTick[]
   /** speed：1 が等倍、Infinity は待たずに一気に計算する（実機では使わない） */
   play: (input: ReplayInput, speed: number) => void
+  /** 記録したファイル（記録モード #21 で書き出したもの）を流す */
+  playRecording: (name: string, recording: Recording, speed: number) => void
   stop: () => void
 }
 
@@ -65,7 +67,7 @@ export function useReplay(): Replay {
   }, [])
 
   // useCallback は、関数を描き直しのたびに作り直さないようにする（中で使う値が変わったときだけ作り直す）
-  const play = useCallback((input: ReplayInput, speed: number) => {
+  const play = useCallback((input: ReplayInput | { name: string; recording: Recording }, speed: number) => {
     sourceRef.current?.stop()
     const runId = ++runRef.current
     const isCurrent = () => runId === runRef.current
@@ -130,14 +132,20 @@ export function useReplay(): Replay {
     setLog(null)
     setTimeout(() => {
       if (!isCurrent() || stoppedRunRef.current === runId) return
-      const rec = synthesizeScenario(input)
+      const rec = typeof input === 'string' ? synthesizeScenario(input) : input.recording
+      const name = typeof input === 'string' ? input : input.name
       setRecording(rec)
-      void consume(new PlaybackSource(input, rec, { speed }), new DetectionPipeline(rec.sampleRate), null)
+      void consume(new PlaybackSource(name, rec, { speed }), new DetectionPipeline(rec.sampleRate), null)
     }, 30)
   }, [])
+
+  const playRecording = useCallback(
+    (name: string, recording: Recording, speed: number) => play({ name, recording }, speed),
+    [play],
+  )
 
   // 画面を離れる（部品が消える）ときに、再生を止める。useEffect が返す関数は、後片付けとして呼ばれる
   useEffect(() => stop, [stop])
 
-  return { status, recording, device, health, log, error, ticks, play, stop }
+  return { status, recording, device, health, log, error, ticks, play, playRecording, stop }
 }
