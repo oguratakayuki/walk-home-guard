@@ -96,8 +96,8 @@ export function buildEvents(ticks: readonly PipelineTick[], labels: readonly Lab
     } else if (level !== null && before !== null && level !== before) {
       events.push({ t: tick.t, kind: 'level', from: before, to: level })
     }
-    const inVehicle = tick.activity.transport === 'vehicle'
-    if (inVehicle !== (previous?.activity.transport === 'vehicle')) {
+    const inVehicle = tick.transport.mode === 'vehicle'
+    if (inVehicle !== (previous?.transport.mode === 'vehicle')) {
       events.push({ t: tick.t, kind: 'vehicle', inVehicle })
     }
     // キャリブレーション中は休む／再開を出さない（まだ警戒していないので）。

@@ -7,7 +7,8 @@
  * pushMotion(sample) ─▶ 動きの特徴量（0.5秒ごと）┘
  * pushSpeed(sample)  ─▶ 移動手段（歩きか乗り物か）の判定にだけ使う
  *
- * 今の動き・移動手段（activity.ts）から、警戒レベルを上げてよいか（risePolicy.ts）を決めて、警戒レベルに渡す（ADR-006）。
+ * 今の動き（motionActivity.ts）・移動手段（transport.ts）から、警戒レベルを上げてよいか（risePolicy.ts）を決めて、
+ * 警戒レベルに渡す（ADR-006）。
  * ```
  *
  * 音と動きの特徴量は、別々の呼び出しで出来上がる（音は 1024 サンプルごと、動きは約17ms ごとに届く）。
@@ -17,13 +18,14 @@
  * src/sensors/detect.ts の役目（core はブラウザの API にも sensors にも依存しない決まり）。
  * 処理の流れは docs/03-processing-flow.md の 2。
  */
-import { type ActivityOptions, type ActivityState, ActivityTracker } from './activity.ts'
 import { type AlertOptions, AlertLevelMachine, type AlertState } from './alertLevel.ts'
 import { type AnomalyOptions, type AnomalyResult, AnomalyScorer } from './anomaly.ts'
 import { type AudioFeatureOptions, type AudioFeatures, AudioFeatureExtractor } from './audioFeatures.ts'
 import { FEATURE_GROUPS, FEATURES, featureVector, UPPER_ONLY, VARIANCE_FLOOR } from './featureVector.ts'
+import { type Activity, type MotionActivityOptions, MotionActivityTracker } from './motionActivity.ts'
 import { type MotionFeatureOptions, type MotionFeatures, MotionFeatureExtractor } from './motionFeatures.ts'
 import { RisePolicy, type RisePolicyOptions } from './risePolicy.ts'
+import { type TransportOptions, type TransportState, TransportTracker } from './transport.ts'
 import type { MotionSample, SpeedSample } from './signals.ts'
 
 export interface PipelineOptions {
@@ -32,7 +34,8 @@ export interface PipelineOptions {
   /** 分散の下限・まとまり・上側だけを見るかは、featureVector.ts の決まりを使う。それ以外を変えたいときに渡す */
   anomaly?: Omit<AnomalyOptions, 'varianceFloor' | 'groups' | 'upperOnly'>
   alert?: AlertOptions
-  activity?: ActivityOptions
+  motionActivity?: MotionActivityOptions
+  transport?: TransportOptions
   rise?: RisePolicyOptions
   /**
    * 片方だけが届いて、待ち合わせを待っている特徴量の上限（件数）。既定 20（0.5秒ごとなら 10秒分）。
@@ -48,8 +51,10 @@ export interface PipelineTick {
   motion: MotionFeatures
   /** 特徴ベクトル（featureVector.ts の FEATURES の順） */
   x: number[]
-  /** 今の動き（歩く・乗り物らしい など）と移動手段（#56・#82・ADR-006） */
-  activity: ActivityState
+  /** 今の動き（歩く・乗り物らしい など。#56） */
+  activity: Activity
+  /** 移動手段（歩き・乗り物・分からない。#82・ADR-006） */
+  transport: TransportState
   anomaly: AnomalyResult
   alert: AlertState
 }
@@ -64,7 +69,8 @@ export class DetectionPipeline {
   private readonly motionExtractor: MotionFeatureExtractor
   private readonly scorer: AnomalyScorer
   private readonly machine: AlertLevelMachine
-  private readonly tracker: ActivityTracker
+  private readonly motionActivity: MotionActivityTracker
+  private readonly transport: TransportTracker
   private readonly risePolicy: RisePolicy
   private readonly maxPending: number
 
@@ -92,7 +98,8 @@ export class DetectionPipeline {
       upperOnly: UPPER_ONLY,
     })
     this.machine = new AlertLevelMachine(options.alert)
-    this.tracker = new ActivityTracker(options.activity)
+    this.motionActivity = new MotionActivityTracker(options.motionActivity)
+    this.transport = new TransportTracker(options.transport)
     this.risePolicy = new RisePolicy(options.rise)
     this.maxPending = options.maxPending ?? 20
   }
@@ -112,7 +119,7 @@ export class DetectionPipeline {
    * （次の pushAudio・pushMotion の判定から効く）
    */
   pushSpeed(sample: SpeedSample): void {
-    this.tracker.pushSpeed(sample)
+    this.transport.pushSpeed(sample)
   }
 
   /** 「誤検知なので解除」を押した。警戒レベルの状態機械にそのまま渡す */
@@ -139,12 +146,14 @@ export class DetectionPipeline {
     dropUpTo(this.pendingMotion, key)
 
     const x = featureVector(audio, motion)
-    const activity = this.tracker.push(motion)
+    // ① 体の動き → ② 移動手段 → 上げてよいか（警戒の方針）の順に決める（ADR-006）
+    const activity = this.motionActivity.push(motion)
+    const transport = this.transport.push(motion.t, activity)
     // 「普段の状態」は、歩いている間だけ覚える（走る・止まる・乗り物の中は覚えない。#56）
-    const anomaly = this.scorer.push(audio.t, x, activity.activity === 'walk')
-    // 上げてよいかは警戒の方針なので、移動手段の判定とは分けて決める（ADR-006）。結果は alert.gated に残る
-    const alert = this.machine.push(anomaly, this.risePolicy.push(activity))
-    return [{ t: audio.t, audio, motion, x, activity, anomaly, alert }]
+    const anomaly = this.scorer.push(audio.t, x, activity === 'walk')
+    // 結果は alert.gated に残る
+    const alert = this.machine.push(anomaly, this.risePolicy.push(motion.t, activity, transport))
+    return [{ t: audio.t, audio, motion, x, activity, transport, anomaly, alert }]
   }
 }
 

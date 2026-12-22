@@ -12,7 +12,7 @@
  */
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import type { Activity } from '../../src/core/activity.ts'
+import type { Activity } from '../../src/core/motionActivity.ts'
 import { ActivityLog } from '../../src/core/activityLog.ts'
 import type { PipelineTick } from '../../src/core/pipeline.ts'
 
@@ -38,11 +38,11 @@ function tick(t: number, o: FakeOptions = {}): PipelineTick {
   return {
     t,
     motion: { t, stepHz: o.stepHz ?? 1.8, accelStd: o.accelStd ?? 0.5, gyroMean: o.gyroMean ?? 10 },
-    activity: {
+    activity: o.activity ?? 'walk',
+    transport: {
       t,
-      activity: o.activity ?? 'walk',
-      transport: o.inVehicle ? 'vehicle' : 'foot',
-      transportBy: o.speedKmh === undefined ? 'motion' : 'speed',
+      mode: o.inVehicle ? 'vehicle' : 'foot',
+      by: o.speedKmh === undefined ? 'motion' : 'speed',
       movingByVehicle: false,
       speedMps: o.speedKmh === undefined ? null : o.speedKmh / 3.6,
     },

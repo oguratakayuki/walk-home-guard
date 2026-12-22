@@ -135,7 +135,7 @@ export class AlertLevelMachine {
 
   /**
    * 0.5秒ごとの異常スコアを渡し、警戒レベルを返す。
-   * riseAllowed が false の間は、上げない（下げる・解除はできる）。歩いて移動していない間に使う（activity.ts）
+   * riseAllowed が false の間は、上げない（下げる・解除はできる）。歩いて移動していない間に使う（risePolicy.ts）
    */
   push(result: AnomalyResult, riseAllowed = true): AlertState {
     const t = result.t

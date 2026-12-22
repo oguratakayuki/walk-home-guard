@@ -18,7 +18,7 @@
  *   log.mark(t, '座っている')   // ボタンを押したとき
  *   copy(log.toText())
  */
-import type { Activity } from './activity.ts'
+import type { Activity } from './motionActivity.ts'
 import type { PipelineTick } from './pipeline.ts'
 
 /** センサーが止まっていないか。src/sensors/health.ts の SensorHealth と同じ形（core は sensors に依存しないので、ここで書く） */
@@ -125,12 +125,12 @@ export class ActivityLog {
 
   private logEvents(tick: PipelineTick): void {
     const before = this.previous
-    if (tick.activity.transport === 'vehicle' && before?.activity.transport !== 'vehicle') {
+    if (tick.transport.mode === 'vehicle' && before?.transport.mode !== 'vehicle') {
       // 直前の値を先に書く（原因 → 結果の順に読めるように）
       for (const r of this.recent) this.add(r.t, 'D', detailText(r), tick.t)
       this.add(tick.t, 'E', '乗り物の中とみなした')
     }
-    if (tick.activity.transport !== 'vehicle' && before?.activity.transport === 'vehicle') this.add(tick.t, 'E', '乗り物から降りたとみなした')
+    if (tick.transport.mode !== 'vehicle' && before?.transport.mode === 'vehicle') this.add(tick.t, 'E', '乗り物から降りたとみなした')
     if (before && tick.alert.gated !== before.alert.gated) this.add(tick.t, 'E', tick.alert.gated ? '上げるのを休む' : '上げるのを再開')
     if (tick.alert.changed && tick.alert.level !== null) this.add(tick.t, 'E', `Lv.${tick.alert.level}`)
   }
@@ -141,7 +141,7 @@ export class ActivityLog {
   }
 
   private summaryLine(ticks: PipelineTick[]): Line {
-    const counts = ACTIVITY_ORDER.map((a) => ticks.filter((tick) => tick.activity.activity === a).length)
+    const counts = ACTIVITY_ORDER.map((a) => ticks.filter((tick) => tick.activity === a).length)
     const stat = (values: number[], digits: number) => `${median(values).toFixed(digits)}/${Math.max(...values).toFixed(digits)}`
     const t = ticks[0].t
     return {
@@ -185,7 +185,7 @@ export class ActivityLog {
 
 function detailText(tick: PipelineTick): string {
   const m = tick.motion
-  return `${ACTIVITY_SHORT[tick.activity.activity]} ${m.stepHz.toFixed(2)} ${m.accelStd.toFixed(3)} ${m.gyroMean.toFixed(1)} ${kmh(tick.activity.speedMps)}`
+  return `${ACTIVITY_SHORT[tick.activity]} ${m.stepHz.toFixed(2)} ${m.accelStd.toFixed(3)} ${m.gyroMean.toFixed(1)} ${kmh(tick.transport.speedMps)}`
 }
 
 /** 速さ（m/s）を km/h の整数で。分からなければ - */
@@ -196,7 +196,7 @@ function kmh(mps: number | null): string {
 /** 10秒の速さの中央値/最大（km/h）。分かった速さが1つもなければ - */
 function speedStat(ticks: PipelineTick[]): string {
   // flatMap で null を除きながら取り出す。Ruby の filter_map
-  const known = ticks.flatMap((tick) => (tick.activity.speedMps === null ? [] : [tick.activity.speedMps]))
+  const known = ticks.flatMap((tick) => (tick.transport.speedMps === null ? [] : [tick.transport.speedMps]))
   return known.length === 0 ? '-' : `${kmh(median(known))}/${kmh(Math.max(...known))}`
 }
 

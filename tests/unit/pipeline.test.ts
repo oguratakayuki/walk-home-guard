@@ -134,13 +134,13 @@ describe('DetectionPipeline：歩いている間だけ覚える（#56）', () =>
     const pipeline = new DetectionPipeline(SAMPLE_RATE, { anomaly: { calibrationSec: 1 } })
     const still = pushInterleaved(pipeline, audioChunks(4.2), stillMotion(0, 4.2))
     assert.ok(still.length > 0)
-    assert.ok(still.every((t) => t.activity.activity === 'still' && t.anomaly.calibrating && t.alert.level === null))
+    assert.ok(still.every((t) => t.activity === 'still' && t.anomaly.calibrating && t.alert.level === null))
   })
 
   it('歩いていれば、1秒（2件）でキャリブレーションが終わり、3件目からレベルが出る', () => {
     const pipeline = new DetectionPipeline(SAMPLE_RATE, { anomaly: { calibrationSec: 1 } })
     const ticks = pushInterleaved(pipeline, audioChunks(4.2), walkingMotion(0, 4.2))
-    assert.ok(ticks.every((t) => t.activity.activity === 'walk'))
+    assert.ok(ticks.every((t) => t.activity === 'walk'))
     assert.deepEqual(
       ticks.map((t) => t.anomaly.calibrating),
       [true, true, ...ticks.slice(2).map(() => false)],

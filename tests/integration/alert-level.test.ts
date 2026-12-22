@@ -96,7 +96,7 @@ describe('機能7：警戒レベル — 歩いて移動している間だけ上�
     const { ticks, states } = await runScenario('trainRide')
     assert.deepEqual(changes(states), ['62:0'])
     // 乗ってから 10秒（131秒）〜降りる（253秒）まで
-    assert.ok(between(ticks, 131, 253).every((t) => t.activity.transport === 'vehicle' && t.alert.gated))
+    assert.ok(between(ticks, 131, 253).every((t) => t.transport.mode === 'vehicle' && t.alert.gated))
     // 降りて 5秒歩くと、また上げられる
     assert.equal(at(ticks, 263).alert.gated, false)
   })
@@ -121,9 +121,9 @@ describe('機能7：警戒レベル — 位置の速さで、乗り物の中か�
   it('速さがあれば、バス待ち（手の震えが乗り物らしい揺れ）は乗り物の中にならず、上げられるまま', async () => {
     const { ticks } = await runScenario('busWaitAndRide')
     const waiting = between(ticks, 70, 189.5)
-    assert.ok(waiting.every((t) => t.activity.transport !== 'vehicle' && !t.alert.gated))
+    assert.ok(waiting.every((t) => t.transport.mode !== 'vehicle' && !t.alert.gated))
     // 手の震えは、0.5秒ごとの見分けでは「乗り物らしい」のまま（動きだけでは区別できない、の再現）
-    const vehicleLike = waiting.filter((t) => t.activity.activity === 'vehicle').length
+    const vehicleLike = waiting.filter((t) => t.activity === 'vehicle').length
     assert.ok(vehicleLike / waiting.length > 0.9, `乗り物らしい ${vehicleLike}/${waiting.length}`)
   })
 
@@ -132,14 +132,14 @@ describe('機能7：警戒レベル — 位置の速さで、乗り物の中か�
     delete recording.speed
     const { ticks } = await runRecording(recording)
     // 待ち始めて 8.5秒（78.5秒）で、乗り物の中になる（歩き終わりの 1.5秒は「歩く」のまま保つ。#83）
-    assert.ok(between(ticks, 78.5, 189.5).every((t) => t.activity.transport === 'vehicle'))
+    assert.ok(between(ticks, 78.5, 189.5).every((t) => t.transport.mode === 'vehicle'))
   })
 
   it('バスに乗っている間（停留所の停車も含む）は乗り物の中で、降りて 15秒のうち 7割歩くと出る。レベルはずっと Lv.0', async () => {
     const { ticks, states } = await runScenario('busWaitAndRide')
     assert.deepEqual(changes(states), ['62:0'])
-    const enter = ticks.find((t) => t.activity.transport === 'vehicle')!.t
-    const exit = ticks.find((t) => t.t > enter && t.activity.transport !== 'vehicle')!.t
+    const enter = ticks.find((t) => t.transport.mode === 'vehicle')!.t
+    const exit = ticks.find((t) => t.t > enter && t.transport.mode !== 'vehicle')!.t
     // 190秒から時速 20km が 10秒。速さは同じ時刻の動きの判定のあとに届くので、効くのは次の 0.5秒から
     assert.equal(enter, 200.5)
     // 歩行のリズムが見え始めるのは 381秒（リズムを求める窓に、歩いた分がたまってから）。
@@ -160,7 +160,7 @@ describe('機能7：警戒レベル — ポケット・バッグの中で歩く�
   it('ポケットで歩き続けても、「もみ合い」と判定せず、ずっと Lv.0', async () => {
     const { ticks, states } = await runRecording(synthesize([{ durationSec: 180, gait: 'pocketWalk', sound: 'street' }]))
     // 窓が埋まる最初の 2秒を除く
-    const struggles = between(ticks, 2.5, 180).filter((t) => t.activity.activity === 'struggle')
+    const struggles = between(ticks, 2.5, 180).filter((t) => t.activity === 'struggle')
     assert.deepEqual(struggles.map((t) => t.t), [])
     assert.deepEqual(changes(states), ['62:0'])
   })

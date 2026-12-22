@@ -243,7 +243,7 @@ $\mathbf{a}$ は重力を含む加速度（m/s²）、$\boldsymbol{\omega}$ は�
 
 ### 歩いて移動している間だけ上げる（#56）
 
-実装：[`src/core/activity.ts`](../src/core/activity.ts)（動きと移動手段）・[`src/core/risePolicy.ts`](../src/core/risePolicy.ts)（上げてよいか）・[`src/core/anomaly.ts`](../src/core/anomaly.ts) の `upperOnly` と `learn`・[`src/core/pipeline.ts`](../src/core/pipeline.ts)
+実装：[`src/core/motionActivity.ts`](../src/core/motionActivity.ts)（体の動き）・[`src/core/transport.ts`](../src/core/transport.ts)（移動手段）・[`src/core/risePolicy.ts`](../src/core/risePolicy.ts)（上げてよいか）・[`src/core/anomaly.ts`](../src/core/anomaly.ts) の `upperOnly` と `learn`・[`src/core/pipeline.ts`](../src/core/pipeline.ts)
 
 **見つかった問題**：合成データで「歩く → 信号で 40秒立ち止まる」を流すと、立ち止まった瞬間に Lv.1 になりました。歩行のリズムが 1.8 → 0Hz、揺れが 1.4 → 0.04 m/s² に下がり、「普段（歩いている）」から大きく外れるためです（動きの $d^2$ が約 2,600、閾値 20.5）。電車・バスでは、これに車内の走行音が重なって Lv.2 になりました。
 
@@ -265,7 +265,7 @@ $\mathbf{a}$ は重力を含む加速度（m/s²）、$\boldsymbol{\omega}$ は�
 | もみ合いらしい | 揺れが 1.5 m/s² 以上か、回転が 60度/秒 以上 | 揺れ 4.0〜5.8・回転 159〜207 |
 | 乗り物らしい | それ以外（揺れはあるが、歩行のリズムがない） | 電車 揺れ 0.11〜0.14・バス 揺れ 0.22〜0.78 |
 
-レベルを上げてよいのは、次のどちらかのときです。これは警戒の方針なので、移動手段の判定（activity.ts）とは分けて risePolicy.ts で決めます（[ADR-006](design/adr-006-transport-roles.md)、#93）。
+レベルを上げてよいのは、次のどちらかのときです。これは警戒の方針なので、移動手段の判定（transport.ts）とは分けて risePolicy.ts で決めます（[ADR-006](design/adr-006-transport-roles.md)、#93）。
 
 - **今、もみ合いらしい**：乗り物の中でも、すぐに上げてよい（見逃さないことを優先）
 - **直近 2分以内に歩いた（走った・もみ合った）**、かつ**乗り物の中ではなく**、かつ**今が乗り物らしいではない**
@@ -308,7 +308,7 @@ $\mathbf{a}$ は重力を含む加速度（m/s²）、$\boldsymbol{\omega}$ は�
 
 ### 乗り物の中かどうかを、移動の速さで決める（#82）
 
-実装：[`src/core/activity.ts`](../src/core/activity.ts) の `pushSpeed`・[`src/sensors/LocationSource.ts`](../src/sensors/LocationSource.ts)。位置の扱いは [ADR-003](design/adr-003-location-history.md) の ①。
+実装：[`src/core/transport.ts`](../src/core/transport.ts) の `pushSpeed`・[`src/sensors/LocationSource.ts`](../src/sensors/LocationSource.ts)。位置の扱いは [ADR-003](design/adr-003-location-history.md) の ①。
 
 **見つかった問題**：実機の判定ログ（#80、2026-12-21、歩き約10分・バス約10分）で、動きだけでは乗り物の中かどうかを区別できないと分かりました。
 

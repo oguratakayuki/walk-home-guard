@@ -14,7 +14,7 @@ import { ACTIVITY_LABELS, FEATURE_LABELS } from './labels.ts'
 const Z_BAR_MAX = 6
 
 export function TickDetail({ tick }: { tick: PipelineTick }) {
-  const { anomaly, alert, activity } = tick
+  const { anomaly, alert, activity, transport } = tick
   if (anomaly.calibrating) {
     return (
       <section className="detail">
@@ -26,8 +26,8 @@ export function TickDetail({ tick }: { tick: PipelineTick }) {
   return (
     <section className="detail">
       <h3>
-        {tick.t}秒：Lv.{alert.level}・{ACTIVITY_LABELS[activity.activity]}
-        {activity.transport === 'vehicle' && '（乗り物の中）'}
+        {tick.t}秒：Lv.{alert.level}・{ACTIVITY_LABELS[activity]}
+        {transport.mode === 'vehicle' && '（乗り物の中）'}
         {alert.gated && '・上げるのを休み中'}
         {alert.suppressed && '・解除のあとで抑止中'}
       </h3>

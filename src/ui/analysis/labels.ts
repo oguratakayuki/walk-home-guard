@@ -5,7 +5,7 @@
  * synthetic.ts にシナリオを足して、ここに書き忘れると、型チェック（npm run build）で失敗する。
  * Ruby なら、キーの抜けをテストで確かめるところを、型で約束している。
  */
-import type { Activity } from '../../core/activity.ts'
+import type { Activity } from '../../core/motionActivity.ts'
 import type { ScenarioName } from '../../sensors/synthetic.ts'
 
 export const SCENARIO_LABELS: Record<ScenarioName, { title: string; expect: string }> = {

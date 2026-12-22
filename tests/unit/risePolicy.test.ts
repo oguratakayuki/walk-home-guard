@@ -8,23 +8,24 @@
  * - もみ合いらしい動きなら、乗り物の中でも、すぐに上げてよい（見逃さないことを優先）
  * - 移動手段が「分からない」は、歩きと同じに扱う（乗り物とみなして見逃すほうが困る）
  *
- * 単体テスト：activity.ts の出力（ActivityState）を手で作って渡す。移動手段をどう決めたかには依存しないことも、
+ * 単体テスト：今の動きと移動手段（motionActivity.ts・transport.ts の結果）を手で作って渡す。移動手段をどう決めたかには依存しないことも、
  * この形で担保する（RSpec でいえば、collaborator を double にして、このクラスの方針だけを spec にする形）。
  */
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import type { Activity, ActivityState, Transport } from '../../src/core/activity.ts'
+import type { Activity } from '../../src/core/motionActivity.ts'
 import { RisePolicy } from '../../src/core/risePolicy.ts'
+import type { TransportMode, TransportState } from '../../src/core/transport.ts'
 
 /** [秒数, 動き, 移動手段, 乗り物で動いているか] の並びを 0.5秒ごとに流し、上げてよいかの並びを返す */
-function run(plan: [number, Activity, Transport?, boolean?][]) {
+function run(plan: [number, Activity, TransportMode?, boolean?][]) {
   const policy = new RisePolicy()
   const results: { t: number; allowed: boolean }[] = []
   let t = 0
   for (const [sec, activity, transport = 'foot', movingByVehicle = false] of plan) {
     for (let i = 0; i < sec * 2; i++, t += 0.5) {
-      const state: ActivityState = { t, activity, transport, transportBy: 'speed', movingByVehicle, speedMps: null }
-      results.push({ t, allowed: policy.push(state) })
+      const state: TransportState = { t, mode: transport, by: 'speed', movingByVehicle, speedMps: null }
+      results.push({ t, allowed: policy.push(t, activity, state) })
     }
   }
   return results
