@@ -257,3 +257,21 @@ button[aria-pressed='true'] {
 button:disabled {
   opacity: 0.45;
 }
+
+/* 区間ごとの移動手段の答え合わせ（#90） */
+.checks {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+}
+
+.checks th,
+.checks td {
+  padding: 4px 6px;
+  border-bottom: 1px solid #243649;
+  text-align: left;
+}
+
+.checks tr.bad td {
+  color: #ff9b9b;
+}

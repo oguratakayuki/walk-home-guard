@@ -3,7 +3,7 @@
  *
  * 画面の上から：
  * 1. シナリオ（または記録したファイル。#21）と速さを選んで「再生」
- * 2. 正解の区間ごとの反応（何秒で Lv.1・Lv.2 になったか）
+ * 2. 正解の区間ごとの反応（何秒で Lv.1・Lv.2 になったか）。記録モードの移動の区間なら、移動手段の答え合わせ（#90）
  * 3. グラフ：異常スコアと閾値の線／音と動きのまとまりごとのスコア／警戒レベル／選んだ特徴量の値と z スコア
  * 4. 選んだ時刻の中身（TickDetail）。グラフか履歴をタップすると、その時刻を選べる
  * 5. イベント履歴
@@ -23,6 +23,8 @@ import { FEATURE_LABELS, labelTitle, SCENARIO_LABELS } from './labels.ts'
 import { buildEvents, describeEvent, featureSeries, labelReactions, levelSeries, SCORE_LINES, SCORE_RANGE, scoreSeries } from './timeline.ts'
 import { DevicePanel } from './DevicePanel.tsx'
 import { LogPanel } from './LogPanel.tsx'
+import { transportChecks } from './transportCheck.ts'
+import { TransportCheckTable } from './TransportCheckTable.tsx'
 import { type ReplayInput, useReplay } from './useReplay.ts'
 
 /** 速さの選択肢。Infinity は待たずに一気に計算する */
@@ -81,6 +83,7 @@ export function AnalysisView({ opened }: { opened?: { name: string; recording: R
   const labels = useMemo(() => recording?.labels ?? [], [recording])
   const events = useMemo(() => buildEvents(ticks, labels), [ticks, labels])
   const reactions = useMemo(() => labelReactions(ticks, labels), [ticks, labels])
+  const checks = useMemo(() => transportChecks(ticks, labels), [ticks, labels])
 
   // 実機は終わりがないので、今の時刻より少し先までを横軸にする（最初は 60秒）
   const lastT = ticks.at(-1)?.t ?? 0
@@ -177,7 +180,9 @@ export function AnalysisView({ opened }: { opened?: { name: string; recording: R
       {device && <DevicePanel device={device} health={health} />}
       {log && <LogPanel log={log} nowT={lastT} />}
 
-      {reactions.length > 0 && (
+      {checks.length > 0 && <TransportCheckTable checks={checks} />}
+
+      {reactions.length > 0 && checks.length === 0 && (
         <ul className="reactions">
           {reactions.map((r) => (
             <li key={r.label.name}>
