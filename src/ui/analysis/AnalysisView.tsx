@@ -10,7 +10,7 @@
  *
  * 閾値などをスライダーで変えて比べるのは #22 で足す。
  */
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { FEATURE_NAMES } from '../../core/featureVector.ts'
 import { loadRecording, type RecordingFiles, recordingFileKind } from '../../sensors/recordingFiles.ts'
 import type { Recording } from '../../sensors/SensorSource.ts'
@@ -64,13 +64,16 @@ async function readRecording(files: FileList): Promise<Recording> {
   return loadRecording({ ...contents, motionCsv: contents.motionCsv })
 }
 
-/** @param opened 記録モードの「解析ビューで開く」で渡された記録（#21）。あれば、それを選んだ状態で始める */
+/**
+ * @param opened 記録モードの「解析ビューで開く」で渡された記録（#21）。あれば、それを選び、「一気に」で流し始める
+ *   （開いただけでは何も描かれず、「再生」を押すまでグラフが空のままだった。実機 2026-12-23）
+ */
 export function AnalysisView({ opened }: { opened?: { name: string; recording: Recording } }) {
   // 'file' は「記録したファイルを開く」（#21）
   const [scenario, setScenario] = useState<ReplayInput | 'file'>(opened ? 'file' : 'suddenRunAndScream')
   const [fileRecording, setFileRecording] = useState<{ name: string; recording: Recording } | null>(opened ?? null)
   const [fileError, setFileError] = useState<string | null>(null)
-  const [speed, setSpeed] = useState(10)
+  const [speed, setSpeed] = useState(opened ? Infinity : 10)
   const [featureIndex, setFeatureIndex] = useState(0)
   const [cursorT, setCursorT] = useState<number | null>(null)
   const { status, recording, device, health, log, error, ticks, play, playRecording, stop } = useReplay()
@@ -96,6 +99,12 @@ export function AnalysisView({ opened }: { opened?: { name: string; recording: R
   const featureLabel = FEATURE_LABELS[featureName]
   // 共通の props をまとめて、`{...common}` で各グラフに渡す（Ruby の **common）
   const common = { durationSec, bands, cursorT, onSelectT: setCursorT }
+
+  // 記録モードから開いたときは、すぐに流す。useEffect は、[] の中の値が変わったときだけ動く。
+  // opened は App が持つ値で、開き直すまで変わらない。playRecording も useCallback で作り直さないので、開くたびに1回だけ流れる
+  useEffect(() => {
+    if (opened) playRecording(opened.name, opened.recording, Infinity)
+  }, [opened, playRecording])
 
   const start = () => {
     setCursorT(null)
