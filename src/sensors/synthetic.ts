@@ -117,7 +117,7 @@ export const SCENARIOS = {
     { durationSec: 30, gait: 'walk', sound: 'street' },
   ],
   /**
-   * バス停まで歩き、スマホを手に持って 2分待ってからバスに乗る。停留所で止まり、降りて歩く。速さ（GPS）つき（#82）。
+   * バス停まで歩き、スマホを手に持って 2分待ってからバスに乗る。停留所で止まり、降りる停留所で止まってから歩く。速さ（GPS）つき（#82）。
    * 実機では、バス待ちの手の震えが「乗り物らしい」と同じ揺れになり、乗り物の中と誤った。
    * 速さがあれば、待っている間は乗り物の中にならず、乗っている間は上がらないでほしい
    */
@@ -131,6 +131,7 @@ export const SCENARIOS = {
     { durationSec: 15, gait: 'bus', sound: 'rumble', longitudinal: 1, speedKmh: 20 },
     { durationSec: 60, gait: 'bus', sound: 'rumble', speedKmh: 35 },
     { durationSec: 10, gait: 'bus', sound: 'rumble', longitudinal: -1.2, speedKmh: 10 },
+    { durationSec: 8, gait: 'still', sound: 'rumble', speedKmh: 0 }, // 降りる停留所で止まり、ドアまで
     { durationSec: 40, gait: 'walk', sound: 'street', speedKmh: 4 },
   ],
   /** 信号で立ち止まったところを、つかまれてもみ合い、叫ぶ。そのあと走って逃げる。Lv.2 まで上がってほしい（#56） */

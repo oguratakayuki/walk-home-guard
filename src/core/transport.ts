@@ -8,19 +8,20 @@
  *
  * | 速さ | 乗り物に入る | 乗り物から出る（歩きに戻る） |
  * |------|------|------|
- * | 分かる（直近 10秒以内に届いた） | 時速 20km 以上が 10秒続き、今の 0.5秒が歩く・走るでない | 歩く速さ（時速 2km 以上 9km 未満）が 15秒続く。または、遅い（9km 未満）が 15秒続き、その 7割以上が歩く・走る。または、遅いまま 2分 |
+ * | 分かる（直近 10秒以内に届いた） | 時速 20km 以上が 10秒続き、今の 0.5秒が歩く・走るでない | 止まった（時速 2km 未満が 5秒以上）あとに、歩く速さ（時速 2km 以上 9km 未満）が 20秒続く。または、遅い（9km 未満）まま 2分 |
  * | 分からない（許可がない・地下・電車の中） | 直近 10秒の 6割以上が「乗り物らしい」 | 5秒続けて歩く・走る |
  *
  * 速さが分からず、動きの窓（最初の 10秒）もまだ埋まっていない間は「分からない」（unknown）とする。
  *
  * 速さを主にするのは、実機で「バス待ち（手持ちで立つ）」と「バスの中」の揺れが重なり、動きでは区別できなかったため。
- * 速さが分かる間は、動きだけで乗り物の中とはみなさない。出るのに 15秒の 7割を求めるのは、バスの振動から
- * 歩行のリズムが数秒出ることがあるため（実機。動きだけのときは、それで「降りた」と誤った）。
- * 「続けて」ではなく「7割」なのは、実機（2026-12-22）で、降りて歩いている間も 10秒に 2〜4回、歩くリズムが
- * 取れない 0.5秒があり、続けて 15秒歩いたことにならず、出るのが 2分の待ちまで遅れたため（#82・#83）。
- * 歩く速さの帯で出るのは、歩きながらスマホを操作すると、体の動きは「もみ合い」に見える（実機 2026-12-22。#91）が、
+ * 速さが分かる間は、動きだけで乗り物に入ったとも、降りたともみなさない。
+ * 降りたかを速さだけで見るのは、実機（2026-12-23、#90）で、停車中のバスの振動から歩行のリズムが 7割以上取れ、
+ * 「遅い 15秒の 7割が歩く・走る」で、停留所・信号のたびに「降りた」と誤ったため（2本の記録で 11回）。
+ * その規則をなくし、「バスが止まり、そのあと人が歩く速さで動き出す」という降りる順番で見る（PM の案）。
+ * 先に止まったことを求めるのは、渋滞でバスが歩く速さでのろのろ進む間を「降りた」とみなさないため。
+ * 歩く速さを体の動きで確かめないのは、歩きながらスマホを操作すると、体の動きは「もみ合い」に見える（実機 2026-12-22。#91）が、
  * 速さは歩く速さのままだから。移動手段は、基本は位置の速さで決める（PM、ADR-006）。もみ合いは危険の手がかりなので、
- * 移動手段の判定には使わない。渋滞でバスが歩く速さで 15秒進むと「降りた」とみなすおそれがあり、#90 の記録で確かめる。
+ * 移動手段の判定には使わない。
  * 遅いまま 2分で出るのは、歩く速さにも届かず歩行のリズムも取れないとき、乗り物の中のままにしないため
  * （乗り物の中ではレベルを上げないので、出られないほうが危ない）。
  *
@@ -50,10 +51,10 @@ export interface TransportOptions {
   slowSpeedMps?: number
   /** 歩く速さの帯の下限（m/s）。これ以上 slowSpeedMps 未満を「歩く速さ」とする。既定 2km/h */
   walkPaceMinMps?: number
-  /** 速さが分かるとき、乗り物の中から出たかを見る時間（秒）。歩く速さ・遅いがこれだけ続いたら見る。既定 15 */
+  /** 速さが分かるとき、止まったあとに歩く速さがこれだけ続いたら、乗り物の中から出たとみなす（秒）。既定 20 */
   speedExitWalkSec?: number
-  /** 遅い間のその時間のうち、歩く・走るが占める割合がこれ以上なら、出たとみなす。既定 0.7 */
-  speedExitWalkFraction?: number
+  /** 「止まった」とみなす、歩く速さの下限（walkPaceMinMps）未満が続く時間（秒）。既定 5 */
+  alightStopSec?: number
   /** 速さが分かるとき、遅いままこれだけ続いたら、歩いていなくても乗り物の中から出たとみなす（秒）。既定 120 */
   exitSlowSec?: number
   /** 速さがこれより古ければ「分からない」とする（秒）。既定 10 */
@@ -102,7 +103,7 @@ export class TransportTracker {
   private readonly slowSpeedMps: number
   private readonly walkPaceMinMps: number
   private readonly speedExitWalkSec: number
-  private readonly speedExitWalkFraction: number
+  private readonly alightStopSec: number
   private readonly exitSlowSec: number
   private readonly speedStaleSec: number
   /** 乗り物の中とみなしているか */
@@ -111,8 +112,6 @@ export class TransportTracker {
   private walkingSince: number | null = null
   /** 直近 vehicleWindowSec 秒の動き（乗り物らしいかを見る） */
   private readonly recent: TimeWindow<Activity>
-  /** 直近 speedExitWalkSec 秒の動き（速さが分かるときに、降りたかを見る） */
-  private readonly recentForExit: TimeWindow<Activity>
   /** 最後に届いた、値のある速さ（null の速さは数えない） */
   private lastSpeed: { t: number; mps: number } | null = null
   /** 速い（vehicleSpeedMps 以上）が続いている始まり。速くなければ null */
@@ -121,6 +120,10 @@ export class TransportTracker {
   private slowSince: number | null = null
   /** 歩く速さ（walkPaceMinMps 以上 slowSpeedMps 未満）が続いている始まり。その帯になければ null */
   private walkPaceSince: number | null = null
+  /** 止まっている（walkPaceMinMps 未満）が続いている始まり。止まっていなければ null */
+  private stoppedSince: number | null = null
+  /** 最後に遅い（slowSpeedMps 以上）でなくなってから、alightStopSec 以上止まったか。降りたかを見る前提 */
+  private stoppedLongEnough = false
 
   constructor(options: TransportOptions = {}) {
     this.vehicleWindowSec = options.vehicleWindowSec ?? 10
@@ -130,12 +133,11 @@ export class TransportTracker {
     this.vehicleSpeedSec = options.vehicleSpeedSec ?? 10
     this.slowSpeedMps = options.slowSpeedMps ?? 9 / 3.6
     this.walkPaceMinMps = options.walkPaceMinMps ?? 2 / 3.6
-    this.speedExitWalkSec = options.speedExitWalkSec ?? 15
-    this.speedExitWalkFraction = options.speedExitWalkFraction ?? 0.7
+    this.speedExitWalkSec = options.speedExitWalkSec ?? 20
+    this.alightStopSec = options.alightStopSec ?? 5
     this.exitSlowSec = options.exitSlowSec ?? 120
     this.speedStaleSec = options.speedStaleSec ?? 10
     this.recent = new TimeWindow(this.vehicleWindowSec)
-    this.recentForExit = new TimeWindow(this.speedExitWalkSec)
   }
 
   /** 移動の速さを渡す（1秒ごとくらい。動きとは別に届く） */
@@ -150,6 +152,12 @@ export class TransportTracker {
     else this.slowSince = null
     if (s.speedMps >= this.walkPaceMinMps && s.speedMps < this.slowSpeedMps) this.walkPaceSince ??= s.t
     else this.walkPaceSince = null
+    if (s.speedMps < this.walkPaceMinMps) this.stoppedSince ??= s.t
+    else this.stoppedSince = null
+    // 止まったことは、また遅くなくなる（バスが走り出す）まで覚えておく。止まってから歩き出す間に、
+    // 歩く速さが一瞬 2km 未満に落ちても（GPS のぶれ）、止まったことを忘れないため
+    if (this.stoppedSince !== null && s.t - this.stoppedSince >= this.alightStopSec) this.stoppedLongEnough = true
+    if (s.speedMps >= this.slowSpeedMps) this.stoppedLongEnough = false
   }
 
   /** 0.5秒ごとの今の動き（motionActivity.ts）を渡し、移動手段を返す */
@@ -161,10 +169,9 @@ export class TransportTracker {
     const walkedSec = this.walkingSince === null ? 0 : t - this.walkingSince + 0.5
 
     this.recent.push(t, activity)
-    this.recentForExit.push(t, activity)
 
     const speed = this.freshSpeed(t)
-    if (speed !== null) this.updateBySpeed(t, onFoot)
+    if (speed !== null) this.updateBySpeed(onFoot)
     else this.updateByMotion(walkedSec)
 
     const movingByVehicle = speed !== null ? speed >= this.vehicleSpeedMps : activity === 'vehicle'
@@ -183,17 +190,18 @@ export class TransportTracker {
     return this.lastSpeed.mps
   }
 
-  /** 速さが分かるとき：速さで入り、歩く速さ・遅い間の歩行・遅いまま 2分のどれかで出る。動きだけでは入らない */
-  private updateBySpeed(t: number, onFoot: boolean): void {
-    const lastT = this.lastSpeed?.t ?? t
+  /**
+   * 速さが分かるとき：速さで入り、「止まってから歩く速さ」か「遅いまま 2分」で出る。動きでは入りも出もしない。
+   * 時間は、届いた速さの時刻で数える（速さは 1秒ごと、動きは 0.5秒ごとに届くため）
+   */
+  private updateBySpeed(onFoot: boolean): void {
+    const lastT = this.lastSpeed!.t // freshSpeed が null でないので、lastSpeed はある（! は「null でない」と型に伝える）
     if (!onFoot && this.fastSince !== null && lastT - this.fastSince >= this.vehicleSpeedSec) this.inVehicle = true
     if (!this.inVehicle || this.slowSince === null) return
-    // 遅いのが speedExitWalkSec 続いていれば、窓（直近 speedExitWalkSec）の値は、すべて遅い間のもの
-    const slowLongEnough = t - this.slowSince + 0.5 >= this.speedExitWalkSec
-    const walkedAway = slowLongEnough && this.recentForExit.fraction(isOnFoot) >= this.speedExitWalkFraction
-    // 歩く速さが続いた：体の動き（スマホの操作・バッグの中）によらず、歩いているとみなす（ADR-006）
-    const atWalkPace = this.walkPaceSince !== null && t - this.walkPaceSince + 0.5 >= this.speedExitWalkSec
-    if (walkedAway || atWalkPace || lastT - this.slowSince >= this.exitSlowSec) this.inVehicle = false
+    // 止まってから、歩く速さが続いた：体の動き（スマホの操作・バッグの中）によらず、歩いているとみなす（ADR-006）。
+    // 速さは 1秒ごとなので、20秒続いた＝最初と最後の時刻の差が 19秒以上
+    const walkedAway = this.stoppedLongEnough && this.walkPaceSince !== null && lastT - this.walkPaceSince + 1 >= this.speedExitWalkSec
+    if (walkedAway || lastT - this.slowSince >= this.exitSlowSec) this.inVehicle = false
   }
 
   /** 速さが分からないとき：直近の大半が「乗り物らしい」で入り、続けて歩くと出る（#56 のまま） */
