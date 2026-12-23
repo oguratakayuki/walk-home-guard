@@ -11,10 +11,13 @@
  * - 開いている PR・CI・APK の期限（実機で試すもの）
  * - ラベル「PM の判断待ち」「担当：ローカル LLM」の Issue
  * - ローカル LLM（Ollama）に届くか。OLLAMA_URL は環境変数（家の IP はリポジトリに書かない）
+ * - ローカル LLM に渡したタスクの状態（.llm/status/*.json。ask-llm.ts が書く。コミットしない）
  *
  * 読むだけで、ボードや Issue は変えない。
  */
 import { execFileSync } from 'node:child_process'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { describeTask, type LlmTaskStatus } from './llmTask.ts'
 import {
   type BoardItem,
   type Comment,
@@ -165,6 +168,17 @@ async function ollamaStatus(): Promise<string> {
   }
 }
 
+/** 渡したタスクの状態を、1行ずつ。採用・不採用にしたものは出さない（終わったもの） */
+function llmTasks(): string[] {
+  const dir = new URL('../.llm/status/', import.meta.url)
+  if (!existsSync(dir)) return []
+  return readdirSync(dir)
+    .filter((name) => name.endsWith('.json'))
+    .map((name) => JSON.parse(readFileSync(new URL(name, dir), 'utf8')) as LlmTaskStatus)
+    .filter((status) => status.state !== 'accepted' && status.state !== 'rejected')
+    .map((status) => `- ${describeTask(status, Date.now())}`)
+}
+
 // ---- まとめ ----
 
 async function main(): Promise<void> {
@@ -214,7 +228,8 @@ async function main(): Promise<void> {
     lines.push(`## ${label}`, '', issues.length === 0 ? '（なし）' : issues.map((i) => `- #${i.number} ${i.title}`).join('\n'), '')
   }
 
-  lines.push('## ローカル LLM', '', await ollamaStatus())
+  const tasks = llmTasks()
+  lines.push('## ローカル LLM', '', await ollamaStatus(), '', '渡したタスク：', tasks.length === 0 ? '（なし）' : tasks.join('\n'))
   console.log(lines.join('\n'))
 }
 

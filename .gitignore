@@ -6,3 +6,6 @@ dist/
 !.vscode/extensions.json
 .idea
 *.log
+
+# ローカル LLM に渡したタスクの状態（scripts/ask-llm.ts）。手元だけに置く
+.llm/
