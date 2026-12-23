@@ -3,7 +3,8 @@
  *
  * 何を：会話の記録の時刻から、AI の作業時間・PM の対応時間・リードタイムを、決めた定義どおりに求めること。
  *       - PM の発言から、Claude の最後の返答までが AI の作業時間
- *       - Claude の最後の返答から、PM の次の発言までが PM の対応時間。30分を超える間は数えない（離席）
+ *       - Claude の最後の返答から、PM の次の発言までが PM の対応時間。30分を超える間は 30分で切って数える（#85 案 A）
+ *       - 「人なら」は、AI の作業時間 × 係数（#85 案 D）
  *       - 会話の記録の行のうち、PM が打った発言と Claude の返答だけを数える（ツールの結果・hook の知らせは数えない）
  * 何のために：ボードの「実績(h)」「AI の作業時間(h)」を、記事・見積もりの較正の元データにするため。
  *            定義がぶれると、Issue どうしで比べられなくなる。
@@ -11,7 +12,7 @@
  */
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { parseTranscriptLine, summarizeWorkTime, type TranscriptEvent, toHours } from '../../scripts/workTime.ts'
+import { HUMAN_PER_AI, parseTranscriptLine, summarizeWorkTime, type TranscriptEvent, toHours, toHumanHours } from '../../scripts/workTime.ts'
 
 /** 分をミリ秒にする（テストの時刻を「着手から何分」で書くため） */
 const min = (m: number) => m * 60 * 1000
@@ -26,14 +27,15 @@ describe('summarizeWorkTime：AI の作業時間・PM の対応時間・リー�
     assert.equal(time.aiMs, min(11) + min(2))
     assert.equal(time.pmMs, min(17))
     assert.equal(time.leadMs, min(40))
-    assert.equal(time.idleGaps, 0)
+    assert.equal(time.cappedGaps, 0)
   })
 
-  it('30分を超える間は離席とみなし、PM の対応時間に数えない（回数は数える）', () => {
-    const events = [human(0), ai(10), human(10 + 31), ai(45)]
-    const time = summarizeWorkTime(events, 0, min(60))
-    assert.equal(time.pmMs, 0)
-    assert.equal(time.idleGaps, 1)
+  it('30分を超える間は、30分で切って PM の対応時間に数える（回数も数える）', () => {
+    // #58 では、PR と ADR を GitHub で 66分読んだ間が「離席」になり、実績が 0h になった（#85）
+    const events = [human(0), ai(10), human(10 + 66), ai(80)]
+    const time = summarizeWorkTime(events, 0, min(90))
+    assert.equal(time.pmMs, min(30))
+    assert.equal(time.cappedGaps, 1)
     assert.equal(time.aiMs, min(10) + min(4))
   })
 
@@ -95,5 +97,18 @@ describe('parseTranscriptLine：会話の記録の1行を読む', () => {
 describe('toHours：時間に直す', () => {
   it('小数2桁に丸める（11分 → 0.18h）', () => {
     assert.equal(toHours(min(11)), 0.18)
+  })
+})
+
+describe('toHumanHours：AI の作業時間を「人なら」に直す（#85 案 D）', () => {
+  it('AI の時間 × 係数を、小数1桁に丸める（15分 × 24 → 6h）', () => {
+    // 係数は、過去 11件の「人なら ÷ AI の作業時間」の中央値（workTime.ts の HUMAN_PER_AI）
+    assert.equal(HUMAN_PER_AI, 24)
+    assert.equal(toHumanHours(min(15)), 6)
+    assert.equal(toHumanHours(min(7)), 2.8)
+  })
+
+  it('係数を渡せば、その値で直す（係数を見直したときに、過去の Issue を入れ直すため）', () => {
+    assert.equal(toHumanHours(min(15), 10), 2.5)
   })
 })

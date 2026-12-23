@@ -1,6 +1,7 @@
 /**
  * Issue の AI の作業時間・PM の対応時間・リードタイムを、Claude Code の会話の記録から求め、
- * Project（ボード）の「AI の作業時間(h)」「実績(h)」「リードタイム(h)」に入れる（#75）。計算は workTime.ts。
+ * Project（ボード）の「AI の作業時間(h)」「実績(h)」「リードタイム(h)」と、AI の作業時間から直した「人なら(h)」に入れる
+ * （#75・#85）。計算は workTime.ts。
  *
  * 使い方（マージのあとに Claude Code が呼ぶ。手順は docs/pm/estimation.md）
  *   node scripts/record-work-time.ts <Issue 番号>                 求めて、ボードに入れる
@@ -17,12 +18,12 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { parseTranscriptLine, summarizeWorkTime, type TranscriptEvent, toHours } from './workTime.ts'
+import { HUMAN_PER_AI, parseTranscriptLine, summarizeWorkTime, type TranscriptEvent, toHours, toHumanHours } from './workTime.ts'
 
 const OWNER = 'oguratakayuki'
 const PROJECT_NUMBER = '2'
 /** ボードの項目の名前。ID は名前から引く（項目を作り直しても、このファイルを直さずに済むように） */
-const FIELDS = { ai: 'AI の作業時間(h)', pm: '実績(h)', lead: 'リードタイム(h)' }
+const FIELDS = { ai: 'AI の作業時間(h)', pm: '実績(h)', lead: 'リードタイム(h)', human: '人なら(h)' }
 
 /** gh を実行して、出力を文字列で返す（Ruby の `gh ...` のバッククォートにあたる） */
 function gh(...args: string[]): string {
@@ -92,11 +93,12 @@ function main(argv: string[]): void {
   const from = startOf(issue, fromArg)
   const to = Date.parse(issue.closedAt)
   const time = summarizeWorkTime(readEvents(transcriptDir()), from, to)
-  const values = { ai: toHours(time.aiMs), pm: toHours(time.pmMs), lead: toHours(time.leadMs) }
+  const values = { ai: toHours(time.aiMs), pm: toHours(time.pmMs), lead: toHours(time.leadMs), human: toHumanHours(time.aiMs) }
 
   console.log(`#${issueNumber}：${new Date(from).toISOString()} → ${issue.closedAt}`)
   console.log(`  ${FIELDS.ai} ${values.ai}／${FIELDS.pm} ${values.pm}／${FIELDS.lead} ${values.lead}`)
-  console.log(`  離席とみなして数えなかった間：${time.idleGaps} 回`)
+  console.log(`  ${FIELDS.human} ${values.human}（AI の作業時間 × ${HUMAN_PER_AI}）`)
+  console.log(`  30分を超えて、30分で切った間：${time.cappedGaps} 回（会話の外で長く使ったなら、実績(h) に手で足す）`)
   if (dryRun) return
 
   const { projectId, itemId, fieldId } = boardIds(issueNumber)

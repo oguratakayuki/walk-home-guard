@@ -1,14 +1,17 @@
 /**
  * Issue ごとの作業時間を、Claude Code の会話の記録から求める（#75）。
  *
- * 求めるもの（PM 決定 2026-12-20：案 B）：
+ * 求めるもの（PM 決定 2026-12-20：案 B。2026-12-23 に #85 の案 A・D を足した）：
  * | 項目 | 求め方 |
  * |---|---|
  * | AI の作業時間 | PM の発言から、Claude の返答が終わるまでの時間の合計 |
- * | PM の対応時間（実績(h)） | Claude の返答が終わってから、PM が次に発言するまでの時間の合計。境目（既定 30分）を超える間は、離席とみなして数えない |
+ * | PM の対応時間（実績(h)） | Claude の返答が終わってから、PM が次に発言するまでの時間の合計。境目（既定 30分）を超える間は、30分で切って数える（#85 案 A） |
+ * | 人なら(h) | AI の作業時間 × HUMAN_PER_AI（#85 案 D）。見積もり（人が作った場合の時間）と比べる値 |
  * | リードタイム | 着手からマージ（Issue が閉じた時刻）まで |
  *
- * 会話の外で使った時間（実機での確認・GitHub での PR の確認など）は、この記録には出ない。PM が自分で足す。
+ * 30分で切るのは、PR や ADR を GitHub で読む時間が会話の記録に出ず、以前は「離席」としてまるごと 0 になっていたため
+ * （#58 で、66分の確認が 0h）。本当に離席していた間も 30分は数えてしまうが、0 にするより実際に近い。
+ * 30分を超える会話の外の時間（外での実機の確認など）は、PM が自分で足す。
  *
  * ```
  * 着手                                                                 マージ
@@ -31,12 +34,22 @@ export interface WorkTime {
   aiMs: number
   pmMs: number
   leadMs: number
-  /** 離席とみなして数えなかった間の数（PM に「本当に離席だったか」を確かめてもらうため） */
-  idleGaps: number
+  /** 30分を超えて、30分で切った間の数（会話の外で長く使った時間を、PM が足すかを決めるため） */
+  cappedGaps: number
 }
 
-/** 離席とみなす境目の既定値（ミリ秒）。30分 */
+/** PM の対応時間で、1つの間を数える上限の既定値（ミリ秒）。30分 */
 export const DEFAULT_IDLE_MS = 30 * 60 * 1000
+
+/**
+ * AI の作業時間を「人が作った場合の時間」に直す係数（#85 案 D）。
+ *
+ * #75 より前の 11件（#7・#6・#44・#8・#9・#10・#11・#63・#56・#70・#12）の「人なら(h)」（PR を出すときの AI の判断）を、
+ * 同じ期間の会話の記録から求めた AI の作業時間で割った倍率の **中央値**（24.4）。合計どうしの比（13.8）を使わないのは、
+ * 期間に別の作業が混じった Issue（#7・#56）や、計算の重い Issue（#9）の AI の時間が大きく、全体を引っぱるため。
+ * 倍率は 5〜41 と広く、真ん中の半分は 11〜29。1件ごとの「人なら」は、この幅の分だけ外れうる（docs/pm/estimation.md）
+ */
+export const HUMAN_PER_AI = 24
 
 /**
  * 会話の記録（JSONL）の1行を、TranscriptEvent にする。数えないもの（ツールの結果・hook の知らせ・
@@ -70,7 +83,7 @@ export function summarizeWorkTime(events: readonly TranscriptEvent[], from: numb
   const inRange = [...events].filter((e) => e.t >= from && e.t <= to).sort((a, b) => a.t - b.t)
   let aiMs = 0
   let pmMs = 0
-  let idleGaps = 0
+  let cappedGaps = 0
   // 今の発言の時刻と、それへの最後の返答の時刻。
   // AI は、PM の発言を受けてから「着手」のコメントを書くので、最初の作業は着手の時刻から数える（#77）
   let promptAt: number | null = from
@@ -90,14 +103,20 @@ export function summarizeWorkTime(events: readonly TranscriptEvent[], from: numb
     closeTurn()
     if (lastReplyAt !== null) {
       const gap = e.t - lastReplyAt
-      if (gap <= idleMs) pmMs += gap
-      else idleGaps += 1
+      // 上限で切って数える。Ruby の [gap, idle_ms].min
+      pmMs += Math.min(gap, idleMs)
+      if (gap > idleMs) cappedGaps += 1
     }
     promptAt = e.t
     lastReplyAt = null
   }
   closeTurn()
-  return { aiMs, pmMs, leadMs: to - from, idleGaps }
+  return { aiMs, pmMs, leadMs: to - from, cappedGaps }
+}
+
+/** AI の作業時間（ミリ秒）を、人が作った場合の時間（時間。小数1桁）に直す */
+export function toHumanHours(aiMs: number, factor = HUMAN_PER_AI): number {
+  return Math.round((aiMs / 3_600_000) * factor * 10) / 10
 }
 
 /** ミリ秒を時間に直し、小数2桁に丸める（ボードの数値に入れる形） */
