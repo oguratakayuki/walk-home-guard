@@ -5,6 +5,8 @@
  * - 動き・速さ（と精度）・音の特徴量・ラベルを、届いた順にためて Recording にできる
  * - 速さの付いていない位置は残さない（判定で使わないため）
  * - 生の音は、スイッチがオフなら残さない（他人の声を残さない）。オンでも上限の長さで止まり、特徴量は残り続ける
+ * - 記録の途中で、増えた分だけを取り出せる（drain）。取り出した分をつなげる（assembleRecording）と、
+ *   まとめて作った Recording と同じになる（端末の中に少しずつ保存し、途中で止められても残すため。recordingStore.ts）
  *
  * 単体テスト：イベントと判定の結果を手で作って渡す。記録を再生して元の判定に戻るかは、
  * 結合テスト tests/integration/replay.test.ts で確かめる。
@@ -12,7 +14,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import type { PipelineTick } from '../../src/core/pipeline.ts'
-import { Recorder } from '../../src/sensors/recorder.ts'
+import { assembleRecording, Recorder } from '../../src/sensors/recorder.ts'
 
 const motionEvent = (t: number) =>
   ({ kind: 'motion', t, accel: { x: 0, y: 0, z: 9.8 }, rotationRate: { x: 0, y: 0, z: 0 } }) as const
@@ -54,5 +56,44 @@ describe('Recorder：ためて Recording にする', () => {
     assert.equal(audio[0], 0)
     assert.equal(audio[300], 0.5)
     assert.equal(recorder.counts.rawAudioFull, true)
+  })
+})
+
+describe('Recorder：少しずつ取り出す（端末の中への保存のため）', () => {
+  it('drain は前回から増えた分だけを返し、つなげるとまとめて作った Recording と同じになる', () => {
+    const recorder = new Recorder(1000, { keepRawAudio: true })
+    recorder.labels.switchTo('wait', 0)
+    recorder.onEvent(motionEvent(0.1))
+    recorder.onEvent(audioEvent(0, 400))
+    recorder.onEvent({ kind: 'speed', t: 0.5, speedMps: 0, accuracyM: 12 })
+    recorder.onTick(tick(0.5))
+    const first = recorder.drain()
+    assert.equal(first.motion.length, 1)
+    assert.equal(first.rawAudio.length, 400)
+
+    // 何も増えていなければ、空
+    const empty = recorder.drain()
+    assert.deepEqual([empty.motion.length, empty.speed.length, empty.audioFeatures.length, empty.rawAudio.length], [0, 0, 0, 0])
+
+    recorder.labels.switchTo('bus', 0.8)
+    recorder.onEvent(motionEvent(1.1))
+    recorder.onEvent(audioEvent(0.4, 600))
+    recorder.onTick(tick(1))
+    const second = recorder.drain()
+    assert.equal(second.motion.length, 1)
+    assert.equal(second.rawAudio.length, 600)
+    assert.equal(second.speed.length, 0)
+
+    const whole = recorder.toRecording()
+    const meta = { sampleRate: 1000, durationSec: whole.durationSec, labels: whole.labels }
+    assert.deepEqual(assembleRecording(meta, [first, empty, second]), whole)
+  })
+
+  it('取り出した生の音は、あとから Recorder に音が足されても変わらない（保存の前に書き換わらない）', () => {
+    const recorder = new Recorder(1000, { keepRawAudio: true })
+    recorder.onEvent(audioEvent(0, 100))
+    const chunk = recorder.drain()
+    recorder.onEvent({ kind: 'audio', t: 0.1, sampleRate: 1000, samples: new Float32Array(5000).fill(-0.25) })
+    assert.ok(chunk.rawAudio.every((v) => v === 16384))
   })
 })

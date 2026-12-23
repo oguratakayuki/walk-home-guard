@@ -19,7 +19,7 @@ import type { PipelineTick } from '../core/pipeline.ts'
 import type { MotionSample, SpeedSample } from '../core/signals.ts'
 import { AudioAligner } from './audioAlign.ts'
 import { LabelTimeline } from './recordingLabels.ts'
-import type { Recording, SensorEvent } from './SensorSource.ts'
+import type { Label, Recording, SensorEvent } from './SensorSource.ts'
 
 export interface RecorderOptions {
   /** 生の音も残すか。既定 false（特徴量だけ） */
@@ -45,6 +45,8 @@ export class Recorder {
   private readonly aligner: AudioAligner
   /** これまでに届いたイベントの、いちばん新しい時刻 */
   private lastT = 0
+  /** drain() で、どこまで取り出したか */
+  private drained = { motion: 0, speed: 0, audioFeatures: 0, raw: 0 }
 
   constructor(sampleRate: number, options: RecorderOptions = {}) {
     this.sampleRate = sampleRate
@@ -93,16 +95,28 @@ export class Recorder {
 
   /** ここまでの記録を Recording にする。今の区間は、最後のイベントの時刻までとする */
   toRecording(): Recording {
-    const audio = new Float32Array(this.rawLength)
-    for (let i = 0; i < this.rawLength; i++) audio[i] = this.raw[i] / 32768
+    return assembleRecording({ sampleRate: this.sampleRate, durationSec: this.lastT, labels: this.labels.labels(this.lastT) }, [
+      this.chunkFrom({ motion: 0, speed: 0, audioFeatures: 0, raw: 0 }),
+    ])
+  }
+
+  /**
+   * 前回の drain() から増えた分を取り出す（端末の中に少しずつ保存するため。recordingStore.ts）。
+   * 記録の途中でアプリが止められても、それまでに取り出した分は残る。ためた分は消さない（toRecording() でも使う）
+   */
+  drain(): RecordingChunk {
+    const chunk = this.chunkFrom(this.drained)
+    this.drained = { motion: this.motion.length, speed: this.speed.length, audioFeatures: this.audioFeatures.length, raw: this.rawLength }
+    return chunk
+  }
+
+  private chunkFrom(from: { motion: number; speed: number; audioFeatures: number; raw: number }): RecordingChunk {
     return {
-      durationSec: this.lastT,
-      sampleRate: this.sampleRate,
-      audio,
-      audioFeatures: [...this.audioFeatures],
-      motion: [...this.motion],
-      speed: [...this.speed],
-      labels: this.labels.labels(this.lastT),
+      motion: this.motion.slice(from.motion),
+      speed: this.speed.slice(from.speed),
+      audioFeatures: this.audioFeatures.slice(from.audioFeatures),
+      // slice は中身を写した新しい配列を作る（subarray は元と同じ領域を指すので、あとで書き換わる）
+      rawAudio: this.raw.slice(from.raw, this.rawLength),
     }
   }
 
@@ -117,6 +131,45 @@ export class Recorder {
     }
     for (let i = 0; i < n; i++) this.raw[this.rawLength + i] = Math.max(-32768, Math.min(32767, Math.round(block[i] * 32768)))
     this.rawLength += n
+  }
+}
+
+/** 記録の一部（drain() で取り出した分）。生の音は 16bit 整数のまま持つ */
+export interface RecordingChunk {
+  motion: MotionSample[]
+  speed: SpeedSample[]
+  audioFeatures: AudioFeatures[]
+  rawAudio: Int16Array
+}
+
+/** 記録の全体に1つだけのもの */
+export interface RecordingMeta {
+  sampleRate: number
+  durationSec: number
+  labels: Label[]
+}
+
+/**
+ * 取り出した順の一部をつなげて、Recording に戻す（端末の中に保存した記録を開くとき）。
+ * 生の音がなければ空、ある分は -1〜1 に戻す
+ */
+export function assembleRecording(meta: RecordingMeta, chunks: readonly RecordingChunk[]): Recording {
+  const rawLength = chunks.reduce((sum, c) => sum + c.rawAudio.length, 0)
+  const audio = new Float32Array(rawLength)
+  let offset = 0
+  for (const c of chunks) {
+    for (let i = 0; i < c.rawAudio.length; i++) audio[offset + i] = c.rawAudio[i] / 32768
+    offset += c.rawAudio.length
+  }
+  // flatMap は、各一部の配列をつなげて1本にする（Ruby の flat_map）
+  return {
+    durationSec: meta.durationSec,
+    sampleRate: meta.sampleRate,
+    audio,
+    audioFeatures: chunks.flatMap((c) => c.audioFeatures),
+    motion: chunks.flatMap((c) => c.motion),
+    speed: chunks.flatMap((c) => c.speed),
+    labels: meta.labels,
   }
 }
 

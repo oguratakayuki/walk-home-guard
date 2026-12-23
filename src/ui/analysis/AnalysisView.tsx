@@ -62,10 +62,11 @@ async function readRecording(files: FileList): Promise<Recording> {
   return loadRecording({ ...contents, motionCsv: contents.motionCsv })
 }
 
-export function AnalysisView() {
+/** @param opened 記録モードの「解析ビューで開く」で渡された記録（#21）。あれば、それを選んだ状態で始める */
+export function AnalysisView({ opened }: { opened?: { name: string; recording: Recording } }) {
   // 'file' は「記録したファイルを開く」（#21）
-  const [scenario, setScenario] = useState<ReplayInput | 'file'>('suddenRunAndScream')
-  const [fileRecording, setFileRecording] = useState<{ name: string; recording: Recording } | null>(null)
+  const [scenario, setScenario] = useState<ReplayInput | 'file'>(opened ? 'file' : 'suddenRunAndScream')
+  const [fileRecording, setFileRecording] = useState<{ name: string; recording: Recording } | null>(opened ?? null)
   const [fileError, setFileError] = useState<string | null>(null)
   const [speed, setSpeed] = useState(10)
   const [featureIndex, setFeatureIndex] = useState(0)
@@ -116,7 +117,7 @@ export function AnalysisView() {
           {/* select の値が変わったら、選んだ値で状態を更新する（Rails のフォームと違い、送信なしで画面に反映される） */}
           <select value={scenario} onChange={(e) => setScenario(e.target.value as ReplayInput | 'file')} disabled={playing}>
             <option value="device">この端末のマイクとセンサー（実機）</option>
-            <option value="file">記録したファイルを開く（記録モード）</option>
+            <option value="file">記録したもの（記録モード）</option>
             {SCENARIO_NAMES.map((name) => (
               <option key={name} value={name}>
                 {SCENARIO_LABELS[name].title}
@@ -152,7 +153,12 @@ export function AnalysisView() {
             <input type="file" multiple accept=".csv,.wav" onChange={(e) => chooseFiles(e.target.files)} disabled={playing} />
           </label>
           {fileError && <p className="note">⚠️ 読めませんでした：{fileError}</p>}
-          {fileRecording && <p className="note">✅ {Math.round(fileRecording.recording.durationSec)}秒の記録（ラベル {fileRecording.recording.labels.length} 件）</p>}
+          {fileRecording && (
+            <p className="note">
+              ✅ {fileRecording.name.startsWith('file:') ? '' : `${fileRecording.name}：`}
+              {Math.round(fileRecording.recording.durationSec)}秒の記録（ラベル {fileRecording.recording.labels.length} 件）
+            </p>
+          )}
         </section>
       )}
 

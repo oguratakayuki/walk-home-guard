@@ -213,3 +213,47 @@ button[aria-pressed='true'] {
 .event.label button {
   color: #ff9b9b;
 }
+
+/* 記録モード（#21）。記録中の表示は、スクロールしても上に残す */
+.rec-banner {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  background: #4a1f28;
+  border: 1px solid #ff6b6b;
+  border-radius: 8px;
+  font-size: 0.85rem;
+}
+
+.rec-banner strong {
+  color: #ff9b9b;
+  font-size: 1.1rem;
+}
+
+.record h3 {
+  margin: 16px 0 8px;
+  font-size: 1rem;
+}
+
+.record .controls button {
+  min-height: 44px;
+}
+
+.controls label.inline {
+  flex-direction: row;
+  align-items: center;
+}
+
+.sessions {
+  padding: 0;
+  list-style: none;
+}
+
+button:disabled {
+  opacity: 0.45;
+}

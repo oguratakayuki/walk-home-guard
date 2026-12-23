@@ -308,6 +308,28 @@ export function recordingFileKind(fileName: string): keyof RecordingFiles | null
   return found ? (found[0] as keyof RecordingFiles) : null
 }
 
+/** 書き出す1つのファイル */
+export interface NamedRecordingFile {
+  name: string
+  /** CSV は文字列、WAV はバイト列 */
+  content: string | ArrayBuffer
+}
+
+/**
+ * 記録のファイルの中身に、名前を付けて並べる。名前の先頭に始めた日時を付け、まとめて Mac に送っても混ざらないようにする
+ * （例：2026-12-23_1830_motion.csv）。読み込むときは recordingFileKind が名前の終わりで見分ける
+ */
+export function namedRecordingFiles(files: RecordingFiles, startedAt: Date): NamedRecordingFile[] {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const prefix = `${startedAt.getFullYear()}-${pad(startedAt.getMonth() + 1)}-${pad(startedAt.getDate())}_${pad(startedAt.getHours())}${pad(startedAt.getMinutes())}`
+  // `as` で、キーの配列だと伝える（Object.keys は string[] を返すため）
+  return (Object.keys(RECORDING_FILE_NAMES) as (keyof RecordingFiles)[]).flatMap((kind) => {
+    const content = files[kind]
+    // 書き出さないファイル（生の音がないときの WAV など）は飛ばす。flatMap で [] を返すと、その要素はなくなる
+    return content === undefined ? [] : [{ name: `${prefix}_${RECORDING_FILE_NAMES[kind]}`, content }]
+  })
+}
+
 interface CsvRow {
   /** ファイルの中の行番号（1 から。見出しが 1行目） */
   line: number

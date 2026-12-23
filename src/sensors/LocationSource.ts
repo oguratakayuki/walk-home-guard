@@ -95,7 +95,8 @@ export class LocationSource {
           this.info.lastSpeedMps = speedMps
           this.info.lastAccuracyM = position.coords.accuracy
           // 時刻は、届いた時刻で付ける（GPS の時刻は端末の時計と別なので）。1秒ごとの判定には十分
-          listener({ kind: 'speed', t: (performance.now() - startedAtMs) / 1000, speedMps })
+          // 精度（m）は、記録モード（#21）で、速さをどれだけ信じてよいかを見るために一緒に流す
+          listener({ kind: 'speed', t: (performance.now() - startedAtMs) / 1000, speedMps, accuracyM: position.coords.accuracy })
         },
       )
       // 受け取り始めるのを待つ間に止められていたら、すぐ止める

@@ -24,6 +24,7 @@ import {
   formatMotionCsv,
   formatSpeedCsv,
   loadRecording,
+  namedRecordingFiles,
   parseAudioFeaturesCsv,
   parseSpeedCsv,
   recordingFileKind,
@@ -281,5 +282,21 @@ describe('記録モードのファイル（#21）：速さ・音の特徴量', (
     assert.equal(recordingFileKind('x_audio-features.csv'), 'audioFeaturesCsv')
     assert.equal(recordingFileKind('audio.wav'), 'wav')
     assert.equal(recordingFileKind('notes.txt'), null)
+  })
+})
+
+describe('記録モードのファイル（#21）：書き出すときの名前', () => {
+  it('始めた日時を先頭に付け、ないファイルは並べない。付けた名前は、読み込むときに見分けられる', () => {
+    const files = { motionCsv: 'm', audioFeaturesCsv: 'a', labelsCsv: 'l' }
+    // new Date(年, 月-1, 日, 時, 分) は、端末の時刻（タイムゾーン）での日時
+    const named = namedRecordingFiles(files, new Date(2026, 11, 23, 8, 5))
+    assert.deepEqual(
+      named.map((f) => f.name),
+      ['2026-12-23_0805_audio-features.csv', '2026-12-23_0805_motion.csv', '2026-12-23_0805_labels.csv'],
+    )
+    assert.deepEqual(
+      named.map((f) => recordingFileKind(f.name)),
+      ['audioFeaturesCsv', 'motionCsv', 'labelsCsv'],
+    )
   })
 })
