@@ -9,7 +9,7 @@
  * | 速さ | 乗り物に入る | 乗り物から出る（歩きに戻る） |
  * |------|------|------|
  * | 分かる（直近 10秒以内に届いた） | 時速 20km 以上が 10秒続き、今の 0.5秒が歩く・走るでない | 止まった（時速 2km 未満が 5秒以上）あとに、歩く速さ（時速 2km 以上 9km 未満）が 20秒続く。または、遅い（9km 未満）まま 2分 |
- * | 分からない（許可がない・地下・電車の中） | 直近 10秒の 6割以上が「乗り物らしい」 | 5秒続けて歩く・走る |
+ * | 分からない（許可がない・地下・電車の中） | 直近 10秒の 6割以上が「乗り物らしい」 | 5秒続けて歩く・走る。ただし、速さで乗り物に入ったあとに途切れたなら、10分は出ない |
  *
  * 速さが分からず、動きの窓（最初の 10秒）もまだ埋まっていない間は「分からない」（unknown）とする。
  *
@@ -22,6 +22,12 @@
  * 歩く速さを体の動きで確かめないのは、歩きながらスマホを操作すると、体の動きは「もみ合い」に見える（実機 2026-12-22。#91）が、
  * 速さは歩く速さのままだから。移動手段は、基本は位置の速さで決める（PM、ADR-006）。もみ合いは危険の手がかりなので、
  * 移動手段の判定には使わない。
+ * 速さで乗り物に入ったあと、速さが途切れたら（トンネル・地下）、速さが戻るまで乗り物のまま保つ（最長 10分。PM 2026-12-24、#90）。
+ * 12/23 のバスの記録から速さを消して再生すると、車内の振動から歩行のリズムが最長 55秒続き、動きだけの「5秒歩く」で
+ * 乗り物と徒歩が 36〜50回入れ替わった。速さが戻れば、速さの規則（止まってから歩く速さ）で降りたかを決める。
+ * 動きだけで乗り物に入ったときは保たない。動きだけの判定は歩いているのを乗り物と誤ることがあり（同じ記録で、速さを全部
+ * 消すと徒歩・待つの 74〜433秒）、保つと、その誤りが 10分続くため。保つ間は警戒レベルが上がらない（地下の駅を
+ * 歩いている間も）ので、10分で区切る。
  * 遅いまま 2分で出るのは、歩く速さにも届かず歩行のリズムも取れないとき、乗り物の中のままにしないため
  * （乗り物の中ではレベルを上げないので、出られないほうが危ない）。
  *
@@ -59,6 +65,8 @@ export interface TransportOptions {
   exitSlowSec?: number
   /** 速さがこれより古ければ「分からない」とする（秒）。既定 10 */
   speedStaleSec?: number
+  /** 速さで乗り物に入ったあと、速さが分からなくなってから、乗り物のまま保つ時間（秒）。既定 600（10分） */
+  holdWithoutSpeedSec?: number
 }
 
 export interface TransportState {
@@ -106,8 +114,13 @@ export class TransportTracker {
   private readonly alightStopSec: number
   private readonly exitSlowSec: number
   private readonly speedStaleSec: number
+  private readonly holdWithoutSpeedSec: number
   /** 乗り物の中とみなしているか */
   private inVehicle = false
+  /** 今の乗り物に、速さで入ったか（動きだけで入ったなら false）。速さが途切れたときに保つかを決める */
+  private enteredBySpeed = false
+  /** 速さが分からなくなった時刻（分かっている間は null） */
+  private speedLostAt: number | null = null
   /** 続けて歩く・走っている時間の始まり（歩いていなければ null） */
   private walkingSince: number | null = null
   /** 直近 vehicleWindowSec 秒の動き（乗り物らしいかを見る） */
@@ -137,6 +150,7 @@ export class TransportTracker {
     this.alightStopSec = options.alightStopSec ?? 5
     this.exitSlowSec = options.exitSlowSec ?? 120
     this.speedStaleSec = options.speedStaleSec ?? 10
+    this.holdWithoutSpeedSec = options.holdWithoutSpeedSec ?? 600
     this.recent = new TimeWindow(this.vehicleWindowSec)
   }
 
@@ -171,8 +185,10 @@ export class TransportTracker {
     this.recent.push(t, activity)
 
     const speed = this.freshSpeed(t)
+    if (speed !== null) this.speedLostAt = null
+    else this.speedLostAt ??= t
     if (speed !== null) this.updateBySpeed(onFoot)
-    else this.updateByMotion(walkedSec)
+    else if (!this.holdingWithoutSpeed(t)) this.updateByMotion(walkedSec)
 
     const movingByVehicle = speed !== null ? speed >= this.vehicleSpeedMps : activity === 'vehicle'
     const mode: TransportMode = this.inVehicle ? 'vehicle' : speed !== null || this.motionReady() ? 'foot' : 'unknown'
@@ -182,6 +198,11 @@ export class TransportTracker {
   /** 動きの窓（最初の 10秒）が埋まったか。埋まるまでは、動きでは乗り物かを決められない */
   private motionReady(): boolean {
     return this.recent.items.length >= this.vehicleWindowSec / 0.5
+  }
+
+  /** 速さで乗り物に入ったあと、速さが途切れてから holdWithoutSpeedSec 秒たっていないか（その間は動きで出ない） */
+  private holdingWithoutSpeed(t: number): boolean {
+    return this.inVehicle && this.enteredBySpeed && this.speedLostAt !== null && t - this.speedLostAt < this.holdWithoutSpeedSec
   }
 
   /** 直近 speedStaleSec 秒以内の速さ。なければ null */
@@ -196,7 +217,10 @@ export class TransportTracker {
    */
   private updateBySpeed(onFoot: boolean): void {
     const lastT = this.lastSpeed!.t // freshSpeed が null でないので、lastSpeed はある（! は「null でない」と型に伝える）
-    if (!onFoot && this.fastSince !== null && lastT - this.fastSince >= this.vehicleSpeedSec) this.inVehicle = true
+    if (!onFoot && this.fastSince !== null && lastT - this.fastSince >= this.vehicleSpeedSec) {
+      this.inVehicle = true
+      this.enteredBySpeed = true
+    }
     if (!this.inVehicle || this.slowSince === null) return
     // 止まってから、歩く速さが続いた：体の動き（スマホの操作・バッグの中）によらず、歩いているとみなす（ADR-006）。
     // 速さは 1秒ごとなので、20秒続いた＝最初と最後の時刻の差が 19秒以上
@@ -207,7 +231,10 @@ export class TransportTracker {
   /** 速さが分からないとき：直近の大半が「乗り物らしい」で入り、続けて歩くと出る（#56 のまま） */
   private updateByMotion(walkedSec: number): void {
     // 窓が埋まるまで（最初の 10秒）は、乗り物とみなさない。数件だけで決めると、ぶれやすい
-    if (this.motionReady() && this.recent.fraction((a) => a === 'vehicle') >= this.vehicleFraction) this.inVehicle = true
+    if (!this.inVehicle && this.motionReady() && this.recent.fraction((a) => a === 'vehicle') >= this.vehicleFraction) {
+      this.inVehicle = true
+      this.enteredBySpeed = false
+    }
     if (walkedSec >= this.exitWalkSec) this.inVehicle = false
   }
 }
