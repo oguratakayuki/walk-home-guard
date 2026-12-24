@@ -50,12 +50,23 @@ export const FEATURE_NAMES: readonly string[] = FEATURES.map((f) => f.name)
 export const VARIANCE_FLOOR: readonly number[] = FEATURES.map((f) => f.varianceFloor)
 export const UPPER_ONLY: readonly boolean[] = FEATURES.map((f) => f.upperOnly)
 
-/** 音・動きのまとまり。異常スコアで、まとまりごとの d² を出すのに使う（警戒レベルの「音と動きの両方」） */
-export const FEATURE_GROUPS: readonly FeatureGroup[] = (['audio', 'motion'] as const).map((group) => ({
-  name: group,
-  // 位置の番号を集める。Ruby の each_index.select { ... }
-  indices: FEATURES.flatMap((f, i) => (f.group === group ? [i] : [])),
-}))
+/** 位置の番号を集める。Ruby の each_index.select { ... } */
+function indicesWhere(test: (f: FeatureSpec) => boolean): number[] {
+  return FEATURES.flatMap((f, i) => (test(f) ? [i] : []))
+}
+
+/** スマホを操作している間に、Lv.2 の「動き」として見るまとまりの名前（傾きの変化を除く。#103） */
+export const MOTION_WITHOUT_TILT = 'motionWithoutTilt'
+
+/**
+ * まとまり。異常スコアで、まとまりごとの d² を出すのに使う（警戒レベルの「音と動きの両方」）。
+ * 動きは、全部（motion）と、傾きの変化を除いたもの（motionWithoutTilt）の2つを出す。
+ * スマホを手に取って操作すると傾きの変化だけが大きく外れるので、操作中は後者で「動きが超えたか」を見る（#103、alertLevel.ts）
+ */
+export const FEATURE_GROUPS: readonly FeatureGroup[] = [
+  ...(['audio', 'motion'] as const).map((group) => ({ name: group, indices: indicesWhere((f) => f.group === group) })),
+  { name: MOTION_WITHOUT_TILT, indices: indicesWhere((f) => f.group === 'motion' && f.name !== 'pitchChangeDeg') },
+]
 
 /** 同じ時刻の音と動きの特徴量から、特徴ベクトルを作る */
 export function featureVector(audio: AudioFeatures, motion: MotionFeatures): number[] {

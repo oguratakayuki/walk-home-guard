@@ -193,3 +193,49 @@ describe('AlertLevelMachine：歩いて移動していない間は上げない�
     assert.equal(machine.dismiss(80).level, 0)
   })
 })
+
+/**
+ * [スマホを操作している間]（Issue #103）
+ * 実機で、記録のボタンを押す・記録を止めるために手に取ると、傾きの変化だけが大きく外れ、近くの音と重なって Lv.2 になった。
+ * 操作中（handling が true）は、Lv.2 の「動き」を、傾きの変化を除いたまとまり（motionWithoutTilt）で見る。
+ * RSpec なら context '操作中' で、動きのまとまりを2つ（全部・傾きなし）持つスコアを渡す。
+ */
+describe('AlertLevelMachine：スマホを操作している間（#103）', () => {
+  /** 音は超える。動きは、全部（motion）が超えるか・傾きを除いたもの（motionWithoutTilt）が超えるかを別に決める */
+  function scoreWithTilt(t: number, motion: boolean, withoutTilt: boolean): AnomalyResult {
+    const base = score(t, 50, true, motion)
+    return { ...base, groups: [...base.groups, { name: 'motionWithoutTilt', d2: withoutTilt ? 10 * TM : 1, threshold: TM }] }
+  }
+  /** 普段を 5回のあと、同じスコアを 20回流す */
+  function runHandling(handling: boolean, motion: boolean, withoutTilt: boolean): AlertState[] {
+    const machine = new AlertLevelMachine()
+    const states: AlertState[] = []
+    for (let i = 0; i < 5; i++) states.push(machine.push(score(60 + i * 0.5, 0.2), true, handling))
+    for (let i = 5; i < 25; i++) states.push(machine.push(scoreWithTilt(60 + i * 0.5, motion, withoutTilt), true, handling))
+    return states
+  }
+  const maxLevel = (states: AlertState[]) => Math.max(...states.map((s) => s.level ?? 0))
+
+  it('操作中に、傾きの変化だけで動きが超えても（ほかの動きは普段どおり）、音と重なって Lv.2 にしない。Lv.1 にはなる', () => {
+    const states = runHandling(true, true, false)
+    assert.equal(maxLevel(states), 1)
+    assert.ok(states.every((s) => s.handling))
+  })
+
+  it('操作していなければ、同じスコアで Lv.2（今までどおり）', () => {
+    assert.equal(maxLevel(runHandling(false, true, false)), 2)
+  })
+
+  it('操作中でも、傾きのほかの動き（揺れ・急な揺れ・回転）が超えれば Lv.2（つかまれる・もみ合う）', () => {
+    assert.equal(maxLevel(runHandling(true, true, true)), 2)
+  })
+
+  it('操作を始める直前に、傾きだけで超えた分は、操作中の「直近 3秒」に数えない', () => {
+    // 手に取る動き（傾き）が先に来て、そのあと画面がつく、の順。時刻はまとまりごとに覚えているので、前の分は持ち越さない
+    const machine = new AlertLevelMachine()
+    for (let i = 0; i < 5; i++) machine.push(score(60 + i * 0.5, 0.2))
+    machine.push(scoreWithTilt(62.5, true, false), true, false)
+    const states = [63, 63.5, 64, 64.5, 65].map((t) => machine.push({ ...scoreWithTilt(t, false, false) }, true, true))
+    assert.ok(states.every((s) => !s.motionRecent))
+  })
+})

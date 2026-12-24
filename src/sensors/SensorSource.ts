@@ -7,6 +7,7 @@
  * 型で約束したもの。
  */
 import type { AudioFeatures } from '../core/audioFeatures.ts'
+import type { HandlingSample } from '../core/handling.ts'
 import type { MotionSample, SpeedSample } from '../core/signals.ts'
 
 /** 音のかたまり。マイクからは一定の長さ（例：1024 サンプル）ずつ届く */
@@ -28,6 +29,14 @@ export interface MotionEvent extends MotionSample {
  */
 export interface SpeedEvent extends SpeedSample {
   kind: 'speed'
+}
+
+/**
+ * スマホの操作の知らせ（#103）：画面へのタッチ・このアプリが前に出た（visible）・裏に回った（hidden。画面を消したときも）。
+ * 操作している間は、Lv.2 の「動き」から傾きの変化を外す（core/handling.ts）
+ */
+export interface HandlingEvent extends HandlingSample {
+  kind: 'handling'
 }
 
 /**
@@ -56,7 +65,7 @@ export interface HeartbeatEvent {
  * `if (event.kind === 'audio')` と書くと、その中では TypeScript が event を AudioChunk として扱い、
  * event.samples を使えるようになる（型の絞り込み）。Ruby の case/in のパターンマッチに近い。
  */
-export type SensorEvent = AudioChunk | AudioFeaturesEvent | MotionEvent | SpeedEvent | HeartbeatEvent
+export type SensorEvent = AudioChunk | AudioFeaturesEvent | MotionEvent | SpeedEvent | HandlingEvent | HeartbeatEvent
 
 export type SensorListener = (event: SensorEvent) => void
 
@@ -95,5 +104,7 @@ export interface Recording {
   motion: MotionSample[]
   /** 移動の速さ（#82）。ないときは、位置が取れなかった場合と同じに扱う（動きだけで判定する） */
   speed?: SpeedSample[]
+  /** スマホの操作の知らせ（#103）。ないとき（#103 より前の記録・合成データ）は、操作していないとみなす */
+  handling?: HandlingSample[]
   labels: Label[]
 }

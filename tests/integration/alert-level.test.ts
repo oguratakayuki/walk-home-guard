@@ -164,3 +164,28 @@ describe('機能7：警戒レベル — ポケット・バッグの中で歩く�
     assert.deepEqual(changes(states), ['62:0'])
   })
 })
+
+/**
+ * 機能7：スマホを操作している間（#103）。操作中は、Lv.2 の「動き」から傾きの変化だけを外す。
+ * 歩きスマホはひったくり・声かけで狙われやすいので、操作中でも、つかまれる・もみ合うは今までどおり上がることを確かめる
+ * （ローカル LLM が挙げた「腕を引かれる・両手で抵抗する」場面。docs/pm/spike-41-local-llm.md）。
+ */
+describe('機能7：警戒レベル — スマホを操作している間（#103）', () => {
+  /** 最初から最後まで、このアプリが前に出ている（画面を見ながら歩く）ことにして流す */
+  const whileHandling = (name: ScenarioName) => ({ ...synthesizeScenario(name), handling: [{ t: 0, action: 'visible' as const }] })
+
+  it('操作中でも、つかまれてもみ合い、叫ぶ（85秒）：2秒後に Lv.2（操作していないときと同じ）', async () => {
+    const { states } = await runRecording(whileHandling('grabbedAfterStop'))
+    assert.deepEqual(changes(states), ['62:0', '87:2'])
+    assert.ok(states.filter((s) => s.level !== null).every((s) => s.handling))
+  })
+
+  it('操作中でも、急に走り出して叫ぶ（70秒）：Lv.2 まで上がる', async () => {
+    const { states } = await runRecording(whileHandling('suddenRunAndScream'))
+    assert.equal(Math.max(...states.map((s) => s.level ?? 0)), 2)
+  })
+
+  it('操作中に、声を出さずにもみ合う：Lv.1（音がないので Lv.2 にしないのは、操作していないときと同じ）', async () => {
+    assert.deepEqual(changes((await runRecording(whileHandling('silentStruggle'))).states), ['62:0', '87:1'])
+  })
+})

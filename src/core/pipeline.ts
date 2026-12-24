@@ -6,6 +6,7 @@
  *                                                ├─▶ 待ち合わせ ─▶ 特徴ベクトル ─▶ 異常スコア ─▶ 警戒レベル
  * pushMotion(sample) ─▶ 動きの特徴量（0.5秒ごと）┘
  * pushSpeed(sample)  ─▶ 移動手段（歩きか乗り物か）の判定にだけ使う
+ * pushHandling(s)   ─▶ スマホを操作中か。Lv.2 の「動き」から傾きの変化を外すのにだけ使う（#103）
  *
  * 今の動き（motionActivity.ts）・移動手段（transport.ts）から、警戒レベルを上げてよいか（risePolicy.ts）を決めて、
  * 警戒レベルに渡す（ADR-006）。
@@ -21,6 +22,7 @@
 import { type AlertOptions, AlertLevelMachine, type AlertState } from './alertLevel.ts'
 import { type AnomalyOptions, type AnomalyResult, AnomalyScorer } from './anomaly.ts'
 import { type AudioFeatureOptions, type AudioFeatures, AudioFeatureExtractor } from './audioFeatures.ts'
+import { type HandlingOptions, type HandlingSample, HandlingTracker } from './handling.ts'
 import { FEATURE_GROUPS, FEATURES, featureVector, UPPER_ONLY, VARIANCE_FLOOR } from './featureVector.ts'
 import { type Activity, type MotionActivityOptions, MotionActivityTracker } from './motionActivity.ts'
 import { type MotionFeatureOptions, type MotionFeatures, MotionFeatureExtractor } from './motionFeatures.ts'
@@ -37,6 +39,7 @@ export interface PipelineOptions {
   motionActivity?: MotionActivityOptions
   transport?: TransportOptions
   rise?: RisePolicyOptions
+  handling?: HandlingOptions
   /**
    * 片方だけが届いて、待ち合わせを待っている特徴量の上限（件数）。既定 20（0.5秒ごとなら 10秒分）。
    * 片方の入力が止まったときに、待ちが増え続けないようにする
@@ -72,6 +75,7 @@ export class DetectionPipeline {
   private readonly motionActivity: MotionActivityTracker
   private readonly transport: TransportTracker
   private readonly risePolicy: RisePolicy
+  private readonly handling: HandlingTracker
   private readonly maxPending: number
 
   /**
@@ -101,6 +105,7 @@ export class DetectionPipeline {
     this.motionActivity = new MotionActivityTracker(options.motionActivity)
     this.transport = new TransportTracker(options.transport)
     this.risePolicy = new RisePolicy(options.rise)
+    this.handling = new HandlingTracker(options.handling)
     this.maxPending = options.maxPending ?? 20
   }
 
@@ -128,6 +133,14 @@ export class DetectionPipeline {
    */
   pushSpeed(sample: SpeedSample): void {
     this.transport.pushSpeed(sample)
+  }
+
+  /**
+   * スマホの操作の知らせ（画面へのタッチ・このアプリが前に出た・裏に回った。#103）を渡す。判定の結果は返さない
+   * （次の判定から効く）
+   */
+  pushHandling(sample: HandlingSample): void {
+    this.handling.push(sample)
   }
 
   /** 「誤検知なので解除」を押した。警戒レベルの状態機械にそのまま渡す */
@@ -160,7 +173,7 @@ export class DetectionPipeline {
     // 「普段の状態」は、歩いている間だけ覚える（走る・止まる・乗り物の中は覚えない。#56）
     const anomaly = this.scorer.push(audio.t, x, activity === 'walk')
     // 結果は alert.gated に残る
-    const alert = this.machine.push(anomaly, this.risePolicy.push(motion.t, activity, transport))
+    const alert = this.machine.push(anomaly, this.risePolicy.push(motion.t, activity, transport), this.handling.isHandling(audio.t))
     return [{ t: audio.t, audio, motion, x, activity, transport, anomaly, alert }]
   }
 }

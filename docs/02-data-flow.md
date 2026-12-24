@@ -10,6 +10,7 @@ flowchart TD
         MIC["MicSource ✅<br/>マイク 48kHz"]
         MOT["MotionSource ✅<br/>加速度・ジャイロ 約60Hz"]
         LOC["LocationSource ✅<br/>速さだけ 約1Hz（緯度経度は捨てる）"]
+        HAN["HandlingSource ✅<br/>画面へのタッチ・前に出た／裏に回った"]
         FILE["録音ファイル ✅<br/>WAV ＋ IMU の CSV（loadRecording）"]
         SYN["合成シナリオ ✅<br/>（synthesize）"]
         PB["PlaybackSource ✅<br/>Recording を流す"]
@@ -30,6 +31,7 @@ flowchart TD
     MIC --> RAW
     MOT --> RAW
     LOC -- "乗り物の中かどうかの判定にだけ" --> RAW
+    HAN -- "Lv.2 の動きから傾きを外すかにだけ（#103）" --> RAW
     FILE --> PB
     SYN --> PB
     PB --> RAW
@@ -65,6 +67,7 @@ flowchart TD
 | `MotionSource` | `src/sensors/MotionSource.ts` | 実機の加速度・ジャイロ（`devicemotion`）。`toMotionSample`（`deviceMotion.ts`）で `MotionSample` にする。届いた周波数を `info` に持つ |
 | `LocationSource` | `src/sensors/LocationSource.ts` | 実機の移動の速さ（#82）。`@capacitor/geolocation` で 1秒ごとに位置を受け取り、GPS が直接はかった速さ（`coords.speed`）だけを `SpeedEvent` にして流す。緯度経度はここで捨てる（[ADR-003](design/adr-003-location-history.md) の ①）。許可がない・おおよその位置だけのときは流さない |
 | `DeviceSource` | `src/sensors/DeviceSource.ts` | `MicSource`・`MotionSource`・`LocationSource` を1本にまとめ、共通の時計（計測開始からの秒）と 1秒ごとのハートビートを持つ。時刻のそろえ方は [ADR-005](design/adr-005-live-input-timing.md) |
+| `HandlingSource` | `src/sensors/HandlingSource.ts` | スマホの操作の知らせ（#103）。このアプリの画面へのタッチ（`pointerdown`。押した場所は持たない）と、前に出た・裏に回った（`visibilitychange`）を `HandlingEvent` にして流す。始めたときの状態も1回流す |
 | `startKeepAlive()`・`stopKeepAlive()` | `src/sensors/keepAlive.ts` | アプリ版でだけ、画面を消しても計測を続ける仕組み（フォアグラウンドサービスと、WebView に「見えている」と思わせる。[ADR-004](design/adr-004-background-webview.md)）をオン・オフする。`DeviceSource` が、マイクと位置の許可を得た直後にオンにし、停止で戻す。位置の許可があれば、サービスの種類に「位置」も足す（画面を消しても速さが届く） |
 | `synthesize()`・`SCENARIOS` | `src/sensors/synthetic.ts` | 区間（動き × 音 × ラベル）を並べて `Recording` を作る。種を固定すると毎回同じデータになる |
 | `loadRecording()`・`saveRecording()` | `src/sensors/recordingFiles.ts` | 記録のファイル（WAV か音の特徴量の CSV ＋ 動き・速さ・ラベルの CSV）と `Recording` を読み書きする。形式は下の「録音ファイルの形式」 |
@@ -82,6 +85,7 @@ flowchart TD
 | `ActivityLog` | `src/core/activityLog.ts` | 判定ログ（#80）。0.5秒ごとの判定から、10秒ごとのまとめ・出来事・「乗り物の中とみなした」直前 10秒の値・押したボタンを行にする。直近 3時間より古い行は捨てる。位置・音は残さない。解析ビューの実機の入力で使う |
 | `MotionActivityTracker` | `src/core/motionActivity.ts` | 動きの特徴量から、今の動き（歩く・走る・止まっている・乗り物らしい・もみ合いらしい）を決める（#56・#83）。画面（#15）で「歩行中」と出すのに使う |
 | `TransportTracker` | `src/core/transport.ts` | 今の動きと速さ（`pushSpeed`）から、移動手段（歩き・乗り物・分からない）を決める（#82・ADR-006）。速さが分かれば速さで、分からなければ動きで決める。画面（#15）で「乗り物の中なので警戒を休んでいます」と出すのに使う |
+| `HandlingTracker` | `src/core/handling.ts` | 操作の知らせ（`pushHandling`）から、今スマホを操作中かを決める（#103）。前に出ている間と、タッチから 5秒。操作中は、警戒レベルが Lv.2 の「動き」を傾きの変化を除いたまとまりで見る |
 | `RisePolicy` | `src/core/risePolicy.ts` | 今の動きと移動手段から、警戒レベルを上げてよいかを決める（[ADR-006](design/adr-006-transport-roles.md)・#93）。移動手段をどう決めたかは見ない |
 | `detect(source, pipeline, onTick, onHealth?)` | `src/sensors/detect.ts` | `SensorSource` のイベントを `kind` で振り分けてパイプラインに渡す。音のサンプリング周波数が違えば止める。音は `AudioAligner`（`audioAlign.ts`）で時刻にそろえ、途切れた分を 0 で埋める。ハートビートのたびに `HealthMonitor`（`health.ts`）で止まっていないかを確かめ、変わったら `onHealth` に知らせる |
 
@@ -130,6 +134,7 @@ flowchart TD
 | 音の特徴量（どちらか） | CSV[^csv]。見出し `t,rmsDb,centroidHz,highRatio,fluxDb,snrDb`。記録モードは、ふつうは生の音を残さず、これを残す | `audio-features.csv` |
 | 動き | CSV。見出し `t,ax,ay,az,gx,gy,gz`（列の順は自由）。t は秒、加速度は重力込みの m/s²、ジャイロは度/秒 | `motion.csv` |
 | 速さ（任意） | CSV。見出し `t,speedMps`、任意で `accuracyM`（位置の精度）。速さの付いていない位置は書かない。緯度経度は持たない | `speed.csv` |
+| スマホの操作（任意） | CSV。見出し `t,action`。action は `touch`・`visible`・`hidden`（#103）。#103 より前の記録にはない（操作していないとみなす） | `handling.csv` |
 | ラベル（任意） | CSV。見出し `name,startSec,endSec`。記録中のボタンの区間は `transport:bus`、印は `event:signal_stop` のような名前 | `labels.csv` |
 
 - **音の特徴量だけの記録**：生の音を残さなくても、特徴量をそのままパイプラインに渡すので、手元で警戒レベルまで同じ計算で再生できます。合成シナリオ（バスを待って乗る）を特徴量だけで記録し、書き出して読み込み直すと、0.5秒ごとの動き・移動手段・d²・警戒レベルが、記録したときと完全に一致しました（`tests/integration/replay.test.ts`）。

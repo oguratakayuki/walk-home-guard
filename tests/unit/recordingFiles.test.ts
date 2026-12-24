@@ -23,10 +23,12 @@ import {
   formatAudioFeaturesCsv,
   formatMotionCsv,
   formatSpeedCsv,
+  formatHandlingCsv,
   loadRecording,
   namedRecordingFiles,
   parseAudioFeaturesCsv,
   parseSpeedCsv,
+  parseHandlingCsv,
   recordingFileKind,
   parseLabelsCsv,
   parseMotionCsv,
@@ -257,6 +259,23 @@ describe('記録モードのファイル（#21）：速さ・音の特徴量', (
     ]
     assert.match(formatSpeedCsv(speed), /^t,speedMps,accuracyM\n/)
     assert.deepEqual(parseSpeedCsv(formatSpeedCsv(speed)), [speed[0], { t: 2, speedMps: 1.5, accuracyM: -1 }])
+  })
+
+  it('スマホの操作の CSV（#103）：往復で戻る。知らない action は、行番号つきで止まる', () => {
+    const handling = [
+      { t: 0.2, action: 'visible' },
+      { t: 5.5, action: 'touch' },
+      { t: 6, action: 'hidden' },
+    ] as const
+    assert.deepEqual(parseHandlingCsv(formatHandlingCsv(handling)), handling)
+    assert.throws(() => parseHandlingCsv('t,action\n1,tap\n'), /2行目：action が tap/)
+  })
+
+  it('操作の CSV がない記録（#103 より前）も読める。操作は「なし」（undefined）', () => {
+    const files = saveRecording({ durationSec: 1, sampleRate: 8000, audio: new Float32Array(8000), motion, labels: [] })
+    assert.equal(files.handlingCsv, undefined)
+    assert.equal(loadRecording(files).handling, undefined)
+    assert.equal(recordingFileKind('2026-12-24_1047_handling.csv'), 'handlingCsv')
   })
 
   it('音の特徴量の CSV：往復で戻る', () => {

@@ -23,12 +23,13 @@ const audioEvent = (t: number, length: number) => ({ kind: 'audio', t, sampleRat
 const tick = (t: number) => ({ audio: { t, rmsDb: -40, centroidHz: 1000, highRatio: 0.1, fluxDb: 1, snrDb: 1 } }) as unknown as PipelineTick
 
 describe('Recorder：ためて Recording にする', () => {
-  it('動き・速さ・音の特徴量・ラベルをためる。速さの付いていない位置は残さない', () => {
+  it('動き・速さ・操作・音の特徴量・ラベルをためる。速さの付いていない位置は残さない', () => {
     const recorder = new Recorder(1000)
     recorder.labels.switchTo('foot', 0)
     recorder.onEvent(motionEvent(0.1))
     recorder.onEvent({ kind: 'speed', t: 1, speedMps: 1.3, accuracyM: 6 })
     recorder.onEvent({ kind: 'speed', t: 2, speedMps: null })
+    recorder.onEvent({ kind: 'handling', t: 2.2, action: 'touch' })
     recorder.onTick(tick(0.5))
     recorder.onEvent(motionEvent(2.5))
 
@@ -36,6 +37,7 @@ describe('Recorder：ためて Recording にする', () => {
     assert.equal(recording.durationSec, 2.5)
     assert.equal(recording.motion.length, 2)
     assert.deepEqual(recording.speed, [{ t: 1, speedMps: 1.3, accuracyM: 6 }])
+    assert.deepEqual(recording.handling, [{ t: 2.2, action: 'touch' }]) // スマホの操作（#103）
     assert.equal(recording.audioFeatures?.length, 1)
     assert.deepEqual(recording.labels, [{ name: 'transport:foot', startSec: 0, endSec: 2.5 }])
   })

@@ -79,11 +79,12 @@ export type TimelineEvent =
   | { t: number; kind: 'level'; from: AlertLevel; to: AlertLevel }
   | { t: number; kind: 'vehicle'; inVehicle: boolean }
   | { t: number; kind: 'gate'; gated: boolean }
+  | { t: number; kind: 'handling'; handling: boolean }
   | { t: number; kind: 'label'; name: string; endSec: number }
 
 /**
  * イベント履歴を、時刻の順に返す。前の 0.5秒から変わったところだけを拾う。
- * 同じ時刻のイベントは、正解の区間 → キャリブレーション → 乗り物 → 休む／再開 → レベル の順に並べる（原因 → 結果の順）
+ * 同じ時刻のイベントは、正解の区間 → キャリブレーション → 乗り物 → 休む／再開 → 操作 → レベル の順に並べる（原因 → 結果の順）
  */
 export function buildEvents(ticks: readonly PipelineTick[], labels: readonly Label[]): TimelineEvent[] {
   const events: TimelineEvent[] = labels.map((l) => ({ t: l.startSec, kind: 'label', name: l.name, endSec: l.endSec }))
@@ -106,9 +107,13 @@ export function buildEvents(ticks: readonly PipelineTick[], labels: readonly Lab
     if (level !== null && tick.alert.gated !== wasGated) {
       events.push({ t: tick.t, kind: 'gate', gated: tick.alert.gated })
     }
+    // スマホの操作（#103）：操作し始めた・やめたところ。最初の判定の前は「操作していない」とみなす
+    if (tick.alert.handling !== (previous?.alert.handling ?? false)) {
+      events.push({ t: tick.t, kind: 'handling', handling: tick.alert.handling })
+    }
     previous = tick
   }
-  const order: Record<TimelineEvent['kind'], number> = { label: 0, calibrated: 1, vehicle: 2, gate: 3, level: 4 }
+  const order: Record<TimelineEvent['kind'], number> = { label: 0, calibrated: 1, vehicle: 2, gate: 3, handling: 4, level: 5 }
   // 時刻 → 種類の順に並べる。Ruby の sort_by { |e| [e.t, ORDER[e.kind]] }
   return events.sort((a, b) => a.t - b.t || order[a.kind] - order[b.kind])
 }
@@ -125,6 +130,8 @@ export function describeEvent(e: TimelineEvent): string {
       return e.inVehicle ? '乗り物の中とみなした' : '乗り物から降りたとみなした'
     case 'gate':
       return e.gated ? '歩いて移動していないので、レベルを上げるのを休む' : 'レベルを上げるのを再開'
+    case 'handling':
+      return e.handling ? 'スマホを操作中とみなした（Lv.2 の「動き」から傾きの変化を外す）' : 'スマホの操作が終わったとみなした'
     case 'label':
       return `正解の区間「${e.name}」が始まる（${e.t}〜${e.endSec}秒）`
   }

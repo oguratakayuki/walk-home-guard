@@ -54,6 +54,9 @@ export function detect(
       case 'speed':
         pipeline.pushSpeed(event)
         break
+      case 'handling':
+        pipeline.pushHandling(event)
+        break
       case 'heartbeat': {
         const { changed, ...state } = health.check(event.t)
         if (changed) onHealth?.(state)

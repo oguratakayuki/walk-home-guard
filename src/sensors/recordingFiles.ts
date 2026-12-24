@@ -10,12 +10,14 @@
  * | 音の特徴量（どちらか） | CSV。見出し `t,rmsDb,centroidHz,highRatio,fluxDb,snrDb`。記録モードは、ふつうは生の音を残さず、これを残す |
  * | 動き | CSV。見出し `t,ax,ay,az,gx,gy,gz`（列の順は自由）。t は秒、加速度は重力込みの m/s²、ジャイロは度/秒 |
  * | 速さ（任意） | CSV。見出し `t,speedMps`、任意で `accuracyM`。速さの付いていない位置は残さない |
+ * | スマホの操作（任意） | CSV。見出し `t,action`。action は touch・visible・hidden（#103） |
  * | ラベル（任意） | CSV。見出し `name,startSec,endSec`（正解の区間・記録中に付けた印。recordingLabels.ts） |
  *
  * 形式を選んだ理由は docs/design/adr-002-sensor-source.md。
  * ファイルの読み込み（File・fetch）はしない。バイト列・文字列を受け取るだけにして、Node のテストでも動かせるようにする。
  */
 import type { AudioFeatures } from '../core/audioFeatures.ts'
+import { HANDLING_ACTIONS, type HandlingAction, type HandlingSample } from '../core/handling.ts'
 import type { MotionSample, SpeedSample } from '../core/signals.ts'
 import type { Label, Recording } from './SensorSource.ts'
 
@@ -227,6 +229,24 @@ export function formatSpeedCsv(speed: readonly SpeedSample[]): string {
   return [header, ...lines].join('\n') + '\n'
 }
 
+/** スマホの操作の CSV を読む。見出し `t,action` */
+export function parseHandlingCsv(text: string): HandlingSample[] {
+  const header = splitLines(text)[0]?.line ?? ''
+  const actionIndex = splitCells(header.toLowerCase()).indexOf('action')
+  if (actionIndex < 0) throw new Error('操作の CSV に action の列がない')
+  return parseCsv(text, ['t'], [actionIndex]).map(({ line, values: [t], cells }) => {
+    const action = cells[actionIndex]
+    // includes で確かめたあと、型を HandlingAction に絞る（Ruby の HANDLING_ACTIONS.include?(action)）
+    if (!(HANDLING_ACTIONS as readonly string[]).includes(action)) throw new Error(`操作の CSV の ${line}行目：action が ${action}（touch・visible・hidden のどれか）`)
+    return { t, action: action as HandlingAction }
+  })
+}
+
+/** スマホの操作を CSV にする */
+export function formatHandlingCsv(handling: readonly HandlingSample[]): string {
+  return ['t,action', ...handling.map((h) => `${h.t},${h.action}`)].join('\n') + '\n'
+}
+
 /** 音の特徴量の CSV の見出し（AudioFeatures のキーの順） */
 const AUDIO_FEATURE_COLUMNS = ['t', 'rmsDb', 'centroidHz', 'highRatio', 'fluxDb', 'snrDb'] as const
 
@@ -254,6 +274,7 @@ export interface RecordingFiles {
   audioFeaturesCsv?: string
   motionCsv: string
   speedCsv?: string
+  handlingCsv?: string
   labelsCsv?: string
 }
 
@@ -272,11 +293,12 @@ export function loadRecording(files: RecordingFiles): Recording {
   const audioFeatures = files.audioFeaturesCsv === undefined ? undefined : parseAudioFeaturesCsv(files.audioFeaturesCsv)
   const motion = parseMotionCsv(files.motionCsv)
   const speed = files.speedCsv === undefined ? undefined : parseSpeedCsv(files.speedCsv)
+  const handling = files.handlingCsv === undefined ? undefined : parseHandlingCsv(files.handlingCsv)
   const labels = files.labelsCsv === undefined ? [] : parseLabelsCsv(files.labelsCsv)
   const sampleRate = wav?.sampleRate ?? FEATURES_ONLY_SAMPLE_RATE
   const audio = wav?.samples ?? new Float32Array(0)
   const durationSec = Math.max(audio.length / sampleRate, audioFeatures?.at(-1)?.t ?? 0, motion.at(-1)?.t ?? 0)
-  return { durationSec, sampleRate, audio, audioFeatures, motion, speed, labels }
+  return { durationSec, sampleRate, audio, audioFeatures, motion, speed, handling, labels }
 }
 
 /** Recording を、ファイルの中身にする。音は 16bit にするので、わずかに丸められる。ないもの（空の音など）は省く */
@@ -285,6 +307,7 @@ export function saveRecording(recording: Recording): RecordingFiles {
   if (recording.audio.length > 0) files.wav = encodeWav16(recording.audio, recording.sampleRate)
   if (recording.audioFeatures) files.audioFeaturesCsv = formatAudioFeaturesCsv(recording.audioFeatures)
   if (recording.speed) files.speedCsv = formatSpeedCsv(recording.speed)
+  if (recording.handling) files.handlingCsv = formatHandlingCsv(recording.handling)
   return files
 }
 
@@ -294,6 +317,7 @@ export const RECORDING_FILE_NAMES = {
   audioFeaturesCsv: 'audio-features.csv',
   motionCsv: 'motion.csv',
   speedCsv: 'speed.csv',
+  handlingCsv: 'handling.csv',
   labelsCsv: 'labels.csv',
 } as const satisfies Record<keyof RecordingFiles, string>
 

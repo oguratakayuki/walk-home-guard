@@ -25,13 +25,14 @@ interface TickSpec {
   d2?: number
   gated?: boolean
   inVehicle?: boolean
+  handling?: boolean
 }
 
 /**
  * テスト用の判定の結果。level が null ならキャリブレーション中。閾値は 10 にする。
  * 音・動きの特徴量は、ここで確かめる関数が読まないので、空のオブジェクトを `as` で型に合わせる
  */
-function tick(t: number, { level = 0, d2 = 5, gated = false, inVehicle = false }: TickSpec = {}): PipelineTick {
+function tick(t: number, { level = 0, d2 = 5, gated = false, inVehicle = false, handling = false }: TickSpec = {}): PipelineTick {
   const calibrating = level === null
   return {
     t,
@@ -53,7 +54,7 @@ function tick(t: number, { level = 0, d2 = 5, gated = false, inVehicle = false }
         { name: 'motion', d2: calibrating ? 0 : d2 / 2, threshold: 10 },
       ],
     },
-    alert: { t, level, changed: false, smoothed: 0.25, audioRecent: false, motionRecent: false, suppressed: false, gated },
+    alert: { t, level, changed: false, smoothed: 0.25, audioRecent: false, motionRecent: false, suppressed: false, gated, handling },
   }
 }
 
@@ -132,6 +133,15 @@ describe('buildEvents：イベント履歴', () => {
       buildEvents(ticks, []).map((e) => `${e.t}:${e.kind}`),
       ['0.5:calibrated', '0.5:gate'],
     )
+  })
+
+  it('スマホを操作し始めた・やめたところを拾い、同じ時刻のレベルの変化より前に並べる（#103）', () => {
+    const ticks = [tick(0), tick(0.5, { handling: true, level: 1 }), tick(1, { handling: true, level: 1 }), tick(1.5, { level: 1 })]
+    assert.deepEqual(
+      buildEvents(ticks, []).map((e) => `${e.t}:${e.kind}`),
+      ['0:calibrated', '0.5:handling', '0.5:level', '1.5:handling'],
+    )
+    assert.match(describeEvent({ t: 0.5, kind: 'handling', handling: true }), /傾きの変化を外す/)
   })
 
   it('同じ時刻なら、正解の区間 → レベルの順（原因 → 結果）に並ぶ', () => {

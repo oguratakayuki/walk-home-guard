@@ -10,6 +10,13 @@ import type { PipelineTick } from '../../core/pipeline.ts'
 import { FEATURE_NAMES } from '../../core/featureVector.ts'
 import { ACTIVITY_LABELS, FEATURE_LABELS } from './labels.ts'
 
+/** まとまりの画面の名前（featureVector.ts の FEATURE_GROUPS） */
+const GROUP_TITLES: Record<string, string> = {
+  audio: '音だけ',
+  motion: '動きだけ',
+  motionWithoutTilt: '動きだけ（傾きなし。操作中に使う）',
+}
+
 /** z スコアの棒の長さの上限（この値で棒が端まで届く） */
 const Z_BAR_MAX = 6
 
@@ -30,6 +37,7 @@ export function TickDetail({ tick }: { tick: PipelineTick }) {
         {transport.mode === 'vehicle' && '（乗り物の中）'}
         {alert.gated && '・上げるのを休み中'}
         {alert.suppressed && '・解除のあとで抑止中'}
+        {alert.handling && '・操作中（Lv.2 の動きから傾きを外す）'}
       </h3>
       <table className="d2">
         <tbody>
@@ -41,7 +49,7 @@ export function TickDetail({ tick }: { tick: PipelineTick }) {
           </tr>
           {anomaly.groups.map((g) => (
             <tr key={g.name}>
-              <th>{g.name === 'audio' ? '音だけ' : '動きだけ'}</th>
+              <th>{GROUP_TITLES[g.name] ?? g.name}</th>
               <td>d² = {g.d2.toFixed(1)}</td>
               <td>閾値 {g.threshold.toFixed(1)}</td>
               <td>{ratioText(g.d2, g.threshold)}</td>

@@ -27,6 +27,15 @@ async function playAll(options = {}): Promise<SensorEvent[]> {
 }
 
 describe('PlaybackSource：流れる内容', () => {
+  it('スマホの操作（#103）も、時刻の順に、ほかのイベントの間に挟まって届く', async () => {
+    const withHandling = { ...recording, handling: [{ t: 1, action: 'visible' as const }, { t: 1.7, action: 'touch' as const }] }
+    const events: SensorEvent[] = []
+    await new PlaybackSource('test', withHandling, { speed: Infinity }).start((e) => events.push(e))
+    const handling = events.flatMap((e) => (e.kind === 'handling' ? [e] : []))
+    assert.deepEqual(handling.map(({ t, action }) => ({ t, action })), withHandling.handling)
+    for (let i = 1; i < events.length; i++) assert.ok(events[i].t >= events[i - 1].t)
+  })
+
   it('イベントの時刻は、前のイベントより前に戻らない', async () => {
     const events = await playAll()
     for (let i = 1; i < events.length; i++) assert.ok(events[i].t >= events[i - 1].t)

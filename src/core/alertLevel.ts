@@ -38,6 +38,8 @@ export interface AlertOptions {
   /** まとまりの名前。既定 'audio' と 'motion'（featureVector.ts の FEATURE_GROUPS） */
   audioGroup?: string
   motionGroup?: string
+  /** スマホを操作している間に、motionGroup の代わりに見るまとまり。既定 'motionWithoutTilt'（傾きの変化を除く。#103） */
+  handlingMotionGroup?: string
 }
 
 export interface AlertState {
@@ -58,6 +60,8 @@ export interface AlertState {
    * 画面には「乗り物の中なので、警戒を休んでいます」のように出す
    */
   gated: boolean
+  /** スマホを操作中とみなして、Lv.2 の「動き」から傾きの変化を外していたか（#103） */
+  handling: boolean
 }
 
 /**
@@ -76,6 +80,7 @@ export const ALERT_DEFAULTS: Readonly<Required<AlertOptions>> = {
   cooldownSec: 30,
   audioGroup: 'audio',
   motionGroup: 'motion',
+  handlingMotionGroup: 'motionWithoutTilt',
 }
 
 /**
@@ -102,6 +107,7 @@ export class AlertLevelMachine {
   private readonly cooldownSec: number
   private readonly audioGroup: string
   private readonly motionGroup: string
+  private readonly handlingMotionGroup: string
 
   private level: AlertLevel | null = null
   private smoothed: number | null = null
@@ -112,6 +118,10 @@ export class AlertLevelMachine {
   // 音・動きが最後に閾値を超えた時刻
   private lastAudioOver = -Infinity
   private lastMotionOver = -Infinity
+  /** 傾きの変化を除いた動きが、最後に閾値を超えた時刻（操作中に使う。#103） */
+  private lastMotionWithoutTiltOver = -Infinity
+  /** 最後の push で、スマホを操作中とみなしていたか */
+  private handling = false
   /** 解除のあと、上げるのを止めている期限（この時刻まで）。収まれば期限より前に解ける */
   private suppressedUntil = -Infinity
   /** 最後の push で、歩いて移動していないため上げるのを止めていたか */
@@ -131,16 +141,20 @@ export class AlertLevelMachine {
     this.cooldownSec = o.cooldownSec
     this.audioGroup = o.audioGroup
     this.motionGroup = o.motionGroup
+    this.handlingMotionGroup = o.handlingMotionGroup
   }
 
   /**
    * 0.5秒ごとの異常スコアを渡し、警戒レベルを返す。
    * riseAllowed が false の間は、上げない（下げる・解除はできる）。歩いて移動していない間に使う（risePolicy.ts）
+   * handling が true の間（スマホを操作中。handling.ts）は、Lv.2 の「動きが超えたか」を、傾きの変化を除いたまとまりで見る（#103）。
+   * 手に取ると傾きの変化だけが大きく外れ、近くの音と重なって Lv.2 になったため。全体のスコア（Lv.1）は変えない
    */
-  push(result: AnomalyResult, riseAllowed = true): AlertState {
+  push(result: AnomalyResult, riseAllowed = true, handling = false): AlertState {
     const t = result.t
     const previous = this.level
     this.gated = !riseAllowed
+    this.handling = handling
     if (result.calibrating) return this.state(t, previous, false, false, false)
 
     // 1. スコアを対数にして、指数移動平均でならす。最初の1回は、その値から始める
@@ -151,10 +165,12 @@ export class AlertLevelMachine {
     // find は Ruby の find / detect。見つからなければ undefined
     const audio = result.groups.find((g) => g.name === this.audioGroup)
     const motion = result.groups.find((g) => g.name === this.motionGroup)
+    const motionWithoutTilt = result.groups.find((g) => g.name === this.handlingMotionGroup)
     if (audio && audio.d2 > audio.threshold) this.lastAudioOver = t
     if (motion && motion.d2 > motion.threshold) this.lastMotionOver = t
+    if (motionWithoutTilt && motionWithoutTilt.d2 > motionWithoutTilt.threshold) this.lastMotionWithoutTiltOver = t
     const audioRecent = t - this.lastAudioOver <= this.bothWindowSec
-    const motionRecent = t - this.lastMotionOver <= this.bothWindowSec
+    const motionRecent = this.motionRecent(t)
 
     // 3. 条件を続けて満たした回数を数える（満たさなければ 0 に戻す）
     this.lv1Streak = this.smoothed >= this.lv1Log ? this.lv1Streak + 1 : 0
@@ -193,7 +209,16 @@ export class AlertLevelMachine {
     this.lv2Streak = 0
     this.fallStreak = 0
     this.suppressedUntil = t + this.cooldownSec
-    return this.state(t, 0, previous !== 0, t - this.lastAudioOver <= this.bothWindowSec, t - this.lastMotionOver <= this.bothWindowSec)
+    return this.state(t, 0, previous !== 0, t - this.lastAudioOver <= this.bothWindowSec, this.motionRecent(t))
+  }
+
+  /**
+   * 直近 bothWindowSec 秒に、動きが閾値を超えたか。操作中は、傾きの変化を除いたまとまりで見る。
+   * 操作を始める直前に傾きだけで超えた分も数えないよう、時刻はまとまりごとに覚えておく
+   */
+  private motionRecent(t: number): boolean {
+    const last = this.handling ? this.lastMotionWithoutTiltOver : this.lastMotionOver
+    return t - last <= this.bothWindowSec
   }
 
   private state(t: number, level: AlertLevel | null, changed: boolean, audioRecent: boolean, motionRecent: boolean): AlertState {
@@ -206,6 +231,7 @@ export class AlertLevelMachine {
       motionRecent,
       suppressed: t < this.suppressedUntil,
       gated: this.gated,
+      handling: this.handling,
     }
   }
 }

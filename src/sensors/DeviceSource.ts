@@ -9,12 +9,14 @@
  * 位置の許可がなくても、計測は止めない（速さを流さず、動きだけで判定する）。
  *
  * ```
- * MicSource      ─ AudioChunk ──┐
- * MotionSource   ─ MotionEvent ─┤
- * LocationSource ─ SpeedEvent ──┼─▶ listener（detect）
- * 1秒ごと        ─ Heartbeat ───┘
+ * MicSource      ─ AudioChunk ───┐
+ * MotionSource   ─ MotionEvent ──┤
+ * LocationSource ─ SpeedEvent ───┤
+ * HandlingSource ─ HandlingEvent ┼─▶ listener（detect）
+ * 1秒ごと        ─ Heartbeat ────┘
  * ```
  */
+import { HandlingSource } from './HandlingSource.ts'
 import { canKeepAlive, startKeepAlive, stopKeepAlive } from './keepAlive.ts'
 import { LocationSource, type LocationStatus, requestLocationPermission } from './LocationSource.ts'
 import { MicSource } from './MicSource.ts'
@@ -26,6 +28,8 @@ export class DeviceSource implements SensorSource {
   readonly mic: MicSource
   readonly motion = new MotionSource()
   readonly location = new LocationSource()
+  /** スマホの操作（タッチ・前に出た・裏に回った。#103） */
+  readonly handling = new HandlingSource()
   /** 位置の許可を求めた結果を、LocationSource に渡す（マイクの許可のあとに決まる） */
   private resolveLocation: ((status: LocationStatus) => void) | null = null
   private timer: number | null = null
@@ -70,6 +74,7 @@ export class DeviceSource implements SensorSource {
         this.mic.start(listener, startedAtMs),
         this.motion.start(listener, startedAtMs),
         this.location.start(listener, startedAtMs, locationReady),
+        this.handling.start(listener, startedAtMs),
       ])
     } catch (error) {
       this.stop()
@@ -83,6 +88,7 @@ export class DeviceSource implements SensorSource {
     this.mic.stop()
     this.motion.stop()
     this.location.stop()
+    this.handling.stop()
     this.resolveLocation = null
     if (this.keepingAlive) {
       this.keepingAlive = false

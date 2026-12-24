@@ -5,6 +5,7 @@
  * |---|---|---|
  * | 加速度・ジャイロ | 入力のイベント（motion） | motion.csv |
  * | 移動の速さ・位置の精度 | 入力のイベント（speed）。緯度経度は持たない（ADR-003 の ①。位置の履歴は #57） | speed.csv |
+ * | スマホの操作（タッチ・前に出た・裏に回った） | 入力のイベント（handling。#103）。どこを押したかは持たない | handling.csv |
  * | 音の特徴量（0.5秒ごと） | 判定の結果（PipelineTick の audio）。音の時計にそろえ済みの値 | audio-features.csv |
  * | 生の音（スイッチがオンのときだけ・上限つき） | 入力のイベント（audio）。共通の時計にそろえてからためる | audio.wav |
  * | ラベル（区間と印） | 記録中のボタン（recordingLabels.ts） | labels.csv |
@@ -15,6 +16,7 @@
  * ブラウザの API には触れないので、Node のテストで確かめられる（書き出し・画面は ui の役目）。
  */
 import type { AudioFeatures } from '../core/audioFeatures.ts'
+import type { HandlingSample } from '../core/handling.ts'
 import type { PipelineTick } from '../core/pipeline.ts'
 import type { MotionSample, SpeedSample } from '../core/signals.ts'
 import { AudioAligner } from './audioAlign.ts'
@@ -38,6 +40,7 @@ export class Recorder {
   private readonly maxRawSamples: number
   private readonly motion: MotionSample[] = []
   private readonly speed: SpeedSample[] = []
+  private readonly handling: HandlingSample[] = []
   private readonly audioFeatures: AudioFeatures[] = []
   /** 生の音。16bit 整数で持つ（Float32 の半分の大きさ）。足りなくなったら、倍の大きさに作り直す */
   private raw = new Int16Array(0)
@@ -46,7 +49,7 @@ export class Recorder {
   /** これまでに届いたイベントの、いちばん新しい時刻 */
   private lastT = 0
   /** drain() で、どこまで取り出したか */
-  private drained = { motion: 0, speed: 0, audioFeatures: 0, raw: 0 }
+  private drained: ChunkStart = { motion: 0, speed: 0, handling: 0, audioFeatures: 0, raw: 0 }
 
   constructor(sampleRate: number, options: RecorderOptions = {}) {
     this.sampleRate = sampleRate
@@ -82,6 +85,9 @@ export class Recorder {
         // 速さの付いていない位置は、判定に使わないので残さない
         if (event.speedMps !== null) this.speed.push(withoutKind(event))
         break
+      case 'handling':
+        this.handling.push({ t: event.t, action: event.action })
+        break
       case 'audio':
         if (this.keepRawAudio) for (const block of this.aligner.align(event.t, event.samples)) this.appendRaw(block)
         break
@@ -96,7 +102,7 @@ export class Recorder {
   /** ここまでの記録を Recording にする。今の区間は、最後のイベントの時刻までとする */
   toRecording(): Recording {
     return assembleRecording({ sampleRate: this.sampleRate, durationSec: this.lastT, labels: this.labels.labels(this.lastT) }, [
-      this.chunkFrom({ motion: 0, speed: 0, audioFeatures: 0, raw: 0 }),
+      this.chunkFrom({ motion: 0, speed: 0, handling: 0, audioFeatures: 0, raw: 0 }),
     ])
   }
 
@@ -106,14 +112,21 @@ export class Recorder {
    */
   drain(): RecordingChunk {
     const chunk = this.chunkFrom(this.drained)
-    this.drained = { motion: this.motion.length, speed: this.speed.length, audioFeatures: this.audioFeatures.length, raw: this.rawLength }
+    this.drained = {
+      motion: this.motion.length,
+      speed: this.speed.length,
+      handling: this.handling.length,
+      audioFeatures: this.audioFeatures.length,
+      raw: this.rawLength,
+    }
     return chunk
   }
 
-  private chunkFrom(from: { motion: number; speed: number; audioFeatures: number; raw: number }): RecordingChunk {
+  private chunkFrom(from: ChunkStart): RecordingChunk {
     return {
       motion: this.motion.slice(from.motion),
       speed: this.speed.slice(from.speed),
+      handling: this.handling.slice(from.handling),
       audioFeatures: this.audioFeatures.slice(from.audioFeatures),
       // slice は中身を写した新しい配列を作る（subarray は元と同じ領域を指すので、あとで書き換わる）
       rawAudio: this.raw.slice(from.raw, this.rawLength),
@@ -134,10 +147,21 @@ export class Recorder {
   }
 }
 
+/** drain() で、どこまで取り出したか（種類ごとの件数） */
+interface ChunkStart {
+  motion: number
+  speed: number
+  handling: number
+  audioFeatures: number
+  raw: number
+}
+
 /** 記録の一部（drain() で取り出した分）。生の音は 16bit 整数のまま持つ */
 export interface RecordingChunk {
   motion: MotionSample[]
   speed: SpeedSample[]
+  /** #103 より前に端末に保存した記録の一部には、ない */
+  handling?: HandlingSample[]
   audioFeatures: AudioFeatures[]
   rawAudio: Int16Array
 }
@@ -169,6 +193,8 @@ export function assembleRecording(meta: RecordingMeta, chunks: readonly Recordin
     audioFeatures: chunks.flatMap((c) => c.audioFeatures),
     motion: chunks.flatMap((c) => c.motion),
     speed: chunks.flatMap((c) => c.speed),
+    // `?? []` は、ないとき（#103 より前に保存した一部）に空の配列を使う。Ruby の `c.handling || []`
+    handling: chunks.flatMap((c) => c.handling ?? []),
     labels: meta.labels,
   }
 }
