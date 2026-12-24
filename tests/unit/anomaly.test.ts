@@ -5,7 +5,7 @@
  * - 最初の 60秒（キャリブレーション）は、普段の状態を覚えるだけで、スコアを出さない（0）
  * - 特徴量が正規分布に従うなら、d² が「99% 点」を超える割合は約 1% になる
  *   （閾値を「普段なら 1% しか出ない値」と確率で説明できる。Issue #9 の完了の条件）
- * - 外れた値が続いても、その間は普段の状態を更新しない（異常を「普段」として覚えない）
+ * - 外れた値は、すぐには覚えず、30秒遅らせて覚える（短い出来事は「普段」にならず、続けば新しい「普段」になる。#91）
  * - z スコアで、どの特徴量がずれたかが分かる
  * - 上側だけを見る特徴量は、普段より小さいずれを異常としない（#56）
  * - 覚えるかどうか（learn）を呼ぶ側が決められ、キャリブレーションは覚えた件数で終わる（#56）
@@ -72,23 +72,55 @@ describe('AnomalyScorer：d² は χ² 分布に従う', () => {
 })
 
 describe('AnomalyScorer：ベースラインを汚さない', () => {
-  it('外れた値が続いても、その間は普段の状態を更新せず、スコアは高いまま', () => {
+  /**
+   * #91 より前は「外れた値は覚えない」だった。そのため、場所・持ち方が変わって「普段」そのものが変わると、
+   * いつまでも追いつけなかった（実機 2026-12-23）。今は 30秒遅らせて覚える。
+   * 30秒より短い出来事（つかまれる・叫ぶ）は覚える前に警戒レベルが上がり、30秒を超えて続けば新しい「普段」になることを担保する
+   */
+  it('外れた値が続くと、30秒までは覚えずスコアは高いまま。30秒を過ぎると覚え始め、スコアが下がっていく', () => {
     const sample = createSampler(3)
     const scorer = new AnomalyScorer(4, { varianceFloor: FLOOR })
     for (let i = 0; i < 120; i++) scorer.push(i * 0.5, sample())
 
-    // x0 だけ +6（標準偏差の 6倍）ずれた状態が 50秒続く
-    const shifted = Array.from({ length: 100 }, (_, i) => {
+    // x0 だけ +6（標準偏差の 6倍）ずれた状態が 90秒続く（60〜149.5秒）
+    const shifted = Array.from({ length: 180 }, (_, i) => {
       const x = sample()
       x[0] += 6
       return scorer.push(60 + i * 0.5, x)
     })
-    for (const r of shifted) {
-      assert.ok(r.d2 > r.threshold, `${r.t}: ${r.d2}`)
-      assert.equal(r.baselineUpdated, false)
-    }
-    // 最後まで、スコアは最初と同じくらい高い（覚えてしまうと下がっていく）
+    // 遅らせている 30秒（60〜89.5秒）は、すぐにも遅らせても覚えない。スコアは高いまま
+    const waiting = shifted.filter((r) => r.t < 90)
+    assert.ok(waiting.every((r) => r.d2 > r.threshold && !r.baselineUpdated && r.lateLearned === 0))
+    // 90秒に、60秒の値を覚える（30秒遅れ）。そのあとは 0.5秒ごとに1件ずつ
+    assert.equal(shifted.find((r) => r.lateLearned > 0)!.t, 90)
+    // 覚えるにつれて、スコアは下がっていく（最初の 4分の1 より小さい）
+    assert.ok(shifted.at(-1)!.d2 < 0.25 * shifted[0].d2, `${shifted[0].d2} → ${shifted.at(-1)!.d2}`)
+  })
+
+  it('learnDelaySec を Infinity にすると、外れた値は覚えない（#91 より前の決まり）', () => {
+    const sample = createSampler(3)
+    const scorer = new AnomalyScorer(4, { varianceFloor: FLOOR, learnDelaySec: Infinity })
+    for (let i = 0; i < 120; i++) scorer.push(i * 0.5, sample())
+    const shifted = Array.from({ length: 180 }, (_, i) => {
+      const x = sample()
+      x[0] += 6
+      return scorer.push(60 + i * 0.5, x)
+    })
+    assert.ok(shifted.every((r) => r.d2 > r.threshold && !r.baselineUpdated && r.lateLearned === 0))
     assert.ok(shifted.at(-1)!.d2 > 0.5 * shifted[0].d2, `${shifted[0].d2} → ${shifted.at(-1)!.d2}`)
+  })
+
+  it('learn が false（歩いていない）間の外れた値は、遅らせても覚えない（立ち止まってからのもみ合いを「普段」にしない）', () => {
+    const sample = createSampler(3)
+    const scorer = new AnomalyScorer(4, { varianceFloor: FLOOR })
+    for (let i = 0; i < 120; i++) scorer.push(i * 0.5, sample())
+    const shifted = Array.from({ length: 180 }, (_, i) => {
+      const x = sample()
+      x[0] += 6
+      return scorer.push(60 + i * 0.5, x, false)
+    })
+    assert.ok(shifted.every((r) => r.lateLearned === 0))
+    assert.ok(shifted.at(-1)!.d2 > 0.5 * shifted[0].d2)
   })
 
   it('普段どおりの値なら、更新を続ける', () => {

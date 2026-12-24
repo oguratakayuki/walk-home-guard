@@ -19,6 +19,7 @@ export const SCENARIO_LABELS: Record<ScenarioName, { title: string; expect: stri
   trainRide: { title: '電車に乗る', expect: '乗っている間は上がらない' },
   busRide: { title: 'バスに乗る', expect: '乗っている間は上がらない' },
   busWaitAndRide: { title: 'バスを待って乗る（位置の速さつき）', expect: '待っている間は乗り物の中にならず、乗っている間は上がらない' },
+  switchHolding: { title: '手 → ポケット → 手 → ポケットと持ち替えて歩く', expect: '初めての持ち替えで Lv.1 が約45秒。Lv.2 にはならない' },
   grabbedAfterStop: { title: '立ち止まったところをつかまれ、叫ぶ', expect: 'Lv.2 まで上がる' },
   silentStruggle: { title: '立ち止まったところを、声を出さずにもみ合う', expect: 'Lv.1 以上（見逃さない）' },
 }

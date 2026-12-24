@@ -49,6 +49,7 @@ function tick(t: number, { level = 0, d2 = 5, gated = false, inVehicle = false, 
       threshold: 10,
       z: [0.5, -1],
       baselineUpdated: true,
+      lateLearned: 0,
       groups: [
         { name: 'audio', d2: calibrating ? 0 : d2 * 2, threshold: 10 },
         { name: 'motion', d2: calibrating ? 0 : d2 / 2, threshold: 10 },

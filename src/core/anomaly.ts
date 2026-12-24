@@ -4,14 +4,22 @@
  * 流れ：
  * 1. 最初の 60秒（キャリブレーション）は、普段の状態として平均と共分散を覚えるだけ
  * 2. そのあとは、マハラノビス距離の2乗 d² を求め、χ² 分布の上側確率（普段ならどれくらい珍しいか）を出す
- * 3. d² が閾値より低い（普段どおり）ときだけ、普段の状態を少しずつ更新する。
- *    高い間は更新を止める（異常な状態を「普段」として覚えてしまわないように）
+ * 3. d² が閾値より低い（普段どおり）ときは、すぐに普段の状態を少しずつ更新する。
+ *    高い値は、すぐには覚えず、learnDelaySec 秒（既定 30秒）遅らせてから覚える（#91）
  *
  * #56 で足したこと：
  * - 覚えるかどうかを、呼ぶ側が決められる（push の learn）。パイプラインは、歩いている間だけ覚える。
  *   キャリブレーションも「覚えた件数」で数えるので、立ち止まっている間は延びる
  * - 「上側だけ」を異常とみなせる（options.upperOnly）。普段より小さい値は、平均に切り詰めてから d² を求める。
  *   立ち止まる・静かになるのは危険の向きではないため
+ *
+ * #91 で足したこと：外れた値も、遅らせて覚える
+ * - それまでは、外れた値は覚えない決まりだった。そのため、バスを降りて新しい場所を歩く・スマホをポケットに入れるなど、
+ *   「普段」そのものが変わると、いつまでも追いつけなかった（実機の記録 2026-12-23 で、降りて歩いた 110秒のうち
+ *   覚え直せたのは 19.5秒だけ。Lv.2 が 111秒続いた）
+ * - 遅らせる間（30秒）に、つかまれる・叫ぶなどの短い出来事は警戒レベルが先に上がる。
+ *   30秒を超えて同じ状態が続けば、それが新しい「普段」になる（PM の案、2026-12-23）
+ * - 覚えるのは、歩いている間（learn が true）の値だけなのは今までどおり。立ち止まってからのもみ合いは覚えない
  *
  * 式と、パラメータを選んだ理由は docs/05-math.md の 3。
  */
@@ -46,6 +54,11 @@ export interface AnomalyOptions {
    * これを超えると古い値を少しずつ忘れ、歩く場所や時間で「普段」が変わっても追いつく
    */
   maxCount?: number
+  /**
+   * 閾値を超えた値を、何秒遅らせて普段の状態に入れるか。既定 30（#91）。
+   * Infinity にすると、外れた値は覚えない（#91 より前の決まり）
+   */
+  learnDelaySec?: number
 }
 
 export interface FeatureGroup {
@@ -75,8 +88,13 @@ export interface AnomalyResult {
   threshold: number
   /** 特徴量ごとの z スコア（相関を考えない比較用。どの特徴量がずれたかを見るのにも使う） */
   z: number[]
-  /** この値で、普段の状態を更新したか（閾値を超えている間と、learn が false のときは false） */
+  /**
+   * この値で、すぐに普段の状態を更新したか（閾値を超えている間と、learn が false のときは false）。
+   * 閾値を超えた値は、learnDelaySec 秒あとに覚える（その分は lateLearned に出る）
+   */
   baselineUpdated: boolean
+  /** この呼び出しで、遅らせていた外れた値を何件覚えたか（#91） */
+  lateLearned: number
   /** まとまりごとの d²（options.groups の順）。キャリブレーション中は d² が 0 */
   groups: GroupScore[]
 }
@@ -94,6 +112,9 @@ export class AnomalyScorer {
   private readonly groupThresholds: number[]
   /** これまでに覚えた件数（上限で頭打ちにならない。キャリブレーションの終わりを決めるのに使う） */
   private learnedCount = 0
+  private readonly learnDelaySec: number
+  /** 覚えるのを遅らせている、外れた値（古い順）。Ruby なら Array を shift で使うキュー */
+  private readonly delayed: { t: number; x: number[] }[] = []
 
   constructor(dimension: number, options: AnomalyOptions) {
     if (options.varianceFloor.length !== dimension) throw new Error(`分散の下限の数（${options.varianceFloor.length}）が特徴量の数（${dimension}）と違う`)
@@ -108,6 +129,7 @@ export class AnomalyScorer {
     this.threshold = chiSquareQuantile(thresholdP, dimension)
     this.groups = options.groups ?? []
     this.groupThresholds = this.groups.map((g) => chiSquareQuantile(thresholdP, g.indices.length))
+    this.learnDelaySec = options.learnDelaySec ?? 30
     this.baseline = new RunningStats(dimension, { maxCount: options.maxCount ?? 600 })
   }
 
@@ -129,6 +151,7 @@ export class AnomalyScorer {
         threshold: this.threshold,
         z: new Array(this.dimension).fill(0),
         baselineUpdated: learn,
+        lateLearned: 0,
         groups: this.groups.map((g, i) => ({ name: g.name, d2: 0, threshold: this.groupThresholds[i] })),
       }
     }
@@ -143,7 +166,11 @@ export class AnomalyScorer {
     if (baselineUpdated) {
       this.baseline.push(x)
       this.learnedCount += 1
+    } else if (learn && Number.isFinite(this.learnDelaySec)) {
+      // 外れた値は、すぐには覚えず、遅らせる（#91）。Array.from で写す（呼んだ側が配列を使い回しても変わらないように）
+      this.delayed.push({ t, x: Array.from(x) })
     }
+    const lateLearned = this.learnDelayed(t)
     return {
       t,
       calibrating: false,
@@ -153,6 +180,7 @@ export class AnomalyScorer {
       // z スコアは、切り詰める前の値で求める（解析ビューで、どの特徴量がどちらにずれたかを見るため）
       z: zScores(x, mean, cov),
       baselineUpdated,
+      lateLearned,
       // まとまりごとの d²：平均と共分散から、そのまとまりの行・列だけを取り出して求める。
       // 「音だけを見たら珍しいか」を、動きのばらつきに引っ張られずに測れる
       groups: this.groups.map((g, i) => ({
@@ -165,6 +193,20 @@ export class AnomalyScorer {
         threshold: this.groupThresholds[i],
       })),
     }
+  }
+
+  /**
+   * 時刻 t から見て learnDelaySec 秒以上前の、遅らせていた外れた値を、普段の状態に入れる。入れた件数を返す。
+   * その間に歩くのをやめていても入れる（遅らせる前に、歩いている間の値だと決まっているため）
+   */
+  private learnDelayed(t: number): number {
+    let count = 0
+    while (this.delayed.length > 0 && t - this.delayed[0].t >= this.learnDelaySec) {
+      this.baseline.push(this.delayed.shift()!.x)
+      this.learnedCount += 1
+      count += 1
+    }
+    return count
   }
 }
 

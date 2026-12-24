@@ -134,6 +134,17 @@ export const SCENARIOS = {
     { durationSec: 8, gait: 'still', sound: 'rumble', speedKmh: 0 }, // 降りる停留所で止まり、ドアまで
     { durationSec: 40, gait: 'walk', sound: 'street', speedKmh: 4 },
   ],
+  /**
+   * 手に持って歩き、ポケットに入れて歩き、また手に持ち、またポケットに入れる（#91）。
+   * ポケットでは揺れ（約 2 → 4 m/s²）・回転（約 10 → 70 度/秒）が大きく変わるので、「普段」に追いつけないと上がり続ける。
+   * 初めてポケットに入れたときは Lv.1 が出てよいが、Lv.2 にはならず、覚えたあとの持ち替えでは上がらないでほしい
+   */
+  switchHolding: [
+    { durationSec: 90, gait: 'walk', sound: 'street' },
+    { durationSec: 120, gait: 'pocketWalk', sound: 'street' },
+    { durationSec: 90, gait: 'walk', sound: 'street' },
+    { durationSec: 120, gait: 'pocketWalk', sound: 'street' },
+  ],
   /** 信号で立ち止まったところを、つかまれてもみ合い、叫ぶ。そのあと走って逃げる。Lv.2 まで上がってほしい（#56） */
   grabbedAfterStop: [
     { durationSec: 70, gait: 'walk', sound: 'street' },

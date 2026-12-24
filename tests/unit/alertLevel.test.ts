@@ -35,6 +35,7 @@ function score(t: number, ratio: number, audio = false, motion = false): Anomaly
     threshold: T,
     z: [],
     baselineUpdated: ratio < 1,
+    lateLearned: 0,
     groups: [
       { name: 'audio', d2: audio ? 10 * TA : 1, threshold: TA },
       { name: 'motion', d2: motion ? 10 * TM : 1, threshold: TM },
