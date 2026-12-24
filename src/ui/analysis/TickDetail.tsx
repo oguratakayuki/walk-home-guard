@@ -14,7 +14,7 @@ import { ACTIVITY_LABELS, FEATURE_LABELS } from './labels.ts'
 const GROUP_TITLES: Record<string, string> = {
   audio: '音だけ',
   motion: '動きだけ',
-  motionWithoutTilt: '動きだけ（傾きなし。操作中に使う）',
+  motionWithoutTilt: '動きだけ（傾きなし。Lv.2 に使う）',
 }
 
 /** z スコアの棒の長さの上限（この値で棒が端まで届く） */
@@ -37,7 +37,7 @@ export function TickDetail({ tick }: { tick: PipelineTick }) {
         {transport.mode === 'vehicle' && '（乗り物の中）'}
         {alert.gated && '・上げるのを休み中'}
         {alert.suppressed && '・解除のあとで抑止中'}
-        {alert.handling && '・操作中（Lv.2 の動きから傾きを外す）'}
+        {alert.handling && '・操作中'}
       </h3>
       <table className="d2">
         <tbody>

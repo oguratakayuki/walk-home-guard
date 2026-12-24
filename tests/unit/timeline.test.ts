@@ -142,7 +142,7 @@ describe('buildEvents：イベント履歴', () => {
       buildEvents(ticks, []).map((e) => `${e.t}:${e.kind}`),
       ['0:calibrated', '0.5:handling', '0.5:level', '1.5:handling'],
     )
-    assert.match(describeEvent({ t: 0.5, kind: 'handling', handling: true }), /傾きの変化を外す/)
+    assert.match(describeEvent({ t: 0.5, kind: 'handling', handling: true }), /スマホを操作中とみなした/)
   })
 
   it('同じ時刻なら、正解の区間 → レベルの順（原因 → 結果）に並ぶ', () => {

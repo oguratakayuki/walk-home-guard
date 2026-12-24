@@ -131,7 +131,7 @@ export function describeEvent(e: TimelineEvent): string {
     case 'gate':
       return e.gated ? '歩いて移動していないので、レベルを上げるのを休む' : 'レベルを上げるのを再開'
     case 'handling':
-      return e.handling ? 'スマホを操作中とみなした（Lv.2 の「動き」から傾きの変化を外す）' : 'スマホの操作が終わったとみなした'
+      return e.handling ? 'スマホを操作中とみなした' : 'スマホの操作が終わったとみなした'
     case 'label':
       return `正解の区間「${e.name}」が始まる（${e.t}〜${e.endSec}秒）`
   }

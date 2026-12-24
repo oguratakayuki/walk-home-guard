@@ -8,6 +8,7 @@
  *   ただし、収まったあとの新しい出来事では上がる（本当の危険を見逃さない）
  * - Lv.2 は、音と動きの両方が直近 3秒に閾値を超えたときだけ（片方だけなら Lv.1 止まり）
  * - 歩いて移動していない間（riseAllowed が false）は上げない。下がる・解除はできる（#56）
+ * - Lv.2 の「動き」は、傾きの変化を除いたまとまりで見る（#113）。傾きだけが外れても Lv.1 止まり
  *
  * 単体テスト：異常スコア（AnomalyResult）を手で作って渡し、状態の移り方だけを確かめる。
  * 合成シナリオ（走り出す＋叫び声・クラクションなど）でのレベルの動きは、結合テスト
@@ -24,7 +25,8 @@ const TM = 20 // 動きの閾値
 
 /**
  * 異常スコアを作る。ratio は全体の d² の閾値に対する倍率。
- * audio・motion は、それぞれのまとまりが閾値を超えたか
+ * audio・motion は、それぞれのまとまりが閾値を超えたか。motion は、動きの全部（motion）と、傾きの変化を除いたもの
+ * （motionWithoutTilt。Lv.2 の既定、#113）の両方に同じ値を入れる（傾き以外の動きが超えた場面）
  */
 function score(t: number, ratio: number, audio = false, motion = false): AnomalyResult {
   return {
@@ -39,6 +41,7 @@ function score(t: number, ratio: number, audio = false, motion = false): Anomaly
     groups: [
       { name: 'audio', d2: audio ? 10 * TA : 1, threshold: TA },
       { name: 'motion', d2: motion ? 10 * TM : 1, threshold: TM },
+      { name: 'motionWithoutTilt', d2: motion ? 10 * TM : 1, threshold: TM },
     ],
   }
 }
@@ -195,27 +198,58 @@ describe('AlertLevelMachine：歩いて移動していない間は上げない�
   })
 })
 
+/** 音は超える。動きは、全部（motion）が超えるか・傾きを除いたもの（motionWithoutTilt）が超えるかを別に決める */
+function scoreWithTilt(t: number, motion: boolean, withoutTilt: boolean): AnomalyResult {
+  const base = score(t, 50, true, motion)
+  const groups = base.groups.map((g) => (g.name === 'motionWithoutTilt' ? { ...g, d2: withoutTilt ? 10 * TM : 1 } : g))
+  return { ...base, groups }
+}
+const maxLevel = (states: AlertState[]) => Math.max(...states.map((s) => s.level ?? 0))
+
+/**
+ * [傾きの変化は、Lv.2 の条件に入れない]（Issue #113）
+ * 実機（2026-12-23）で、スマホを手に取る・ポケットから出し入れすると、傾きが 40〜80度変わり、同時にマイクがこすれる高い音が出て、
+ * このアプリを見ていなくても Lv.2 になった（#103 の「操作中」では拾えない）。そこで、Lv.2 の「動き」はいつも傾きを除いて見る。
+ * 全体のスコア（Lv.1）には傾きが残るので、傾きだけの変化でも Lv.1 にはなることも確かめる
+ */
+describe('AlertLevelMachine：傾きの変化は Lv.2 の条件に入れない（#113）', () => {
+  /** 普段を 5回のあと、同じスコアを 20回流す */
+  function runTilt(machine: AlertLevelMachine, motion: boolean, withoutTilt: boolean): AlertState[] {
+    for (let i = 0; i < 5; i++) machine.push(score(60 + i * 0.5, 0.2))
+    return Array.from({ length: 20 }, (_, i) => machine.push(scoreWithTilt(62.5 + i * 0.5, motion, withoutTilt)))
+  }
+
+  it('操作していなくても、傾きだけで動きが超え、音と重なっても Lv.2 にしない。Lv.1 にはなる', () => {
+    assert.equal(maxLevel(runTilt(new AlertLevelMachine(), true, false)), 1)
+  })
+
+  it('傾きのほかの動き（揺れ・急な揺れ・回転）が超えれば Lv.2（つかまれる・もみ合う）', () => {
+    assert.equal(maxLevel(runTilt(new AlertLevelMachine(), true, true)), 2)
+  })
+
+  it("motionGroup に 'motion' を渡せば、傾きだけでも Lv.2（#113 より前の決まり）", () => {
+    assert.equal(maxLevel(runTilt(new AlertLevelMachine({ motionGroup: 'motion' }), true, false)), 2)
+  })
+})
+
 /**
  * [スマホを操作している間]（Issue #103）
  * 実機で、記録のボタンを押す・記録を止めるために手に取ると、傾きの変化だけが大きく外れ、近くの音と重なって Lv.2 になった。
  * 操作中（handling が true）は、Lv.2 の「動き」を、傾きの変化を除いたまとまり（motionWithoutTilt）で見る。
+ * #113 で、操作していなくても傾きを除くのが既定になったので、ここでは motionGroup に 'motion' を渡して、操作中の切り替えそのものを確かめる。
  * RSpec なら context '操作中' で、動きのまとまりを2つ（全部・傾きなし）持つスコアを渡す。
  */
 describe('AlertLevelMachine：スマホを操作している間（#103）', () => {
-  /** 音は超える。動きは、全部（motion）が超えるか・傾きを除いたもの（motionWithoutTilt）が超えるかを別に決める */
-  function scoreWithTilt(t: number, motion: boolean, withoutTilt: boolean): AnomalyResult {
-    const base = score(t, 50, true, motion)
-    return { ...base, groups: [...base.groups, { name: 'motionWithoutTilt', d2: withoutTilt ? 10 * TM : 1, threshold: TM }] }
-  }
+  /** #113 より前の決まり（操作していなければ、傾きも Lv.2 の条件に入れる） */
+  const withTiltOptions = { motionGroup: 'motion' }
   /** 普段を 5回のあと、同じスコアを 20回流す */
   function runHandling(handling: boolean, motion: boolean, withoutTilt: boolean): AlertState[] {
-    const machine = new AlertLevelMachine()
+    const machine = new AlertLevelMachine(withTiltOptions)
     const states: AlertState[] = []
     for (let i = 0; i < 5; i++) states.push(machine.push(score(60 + i * 0.5, 0.2), true, handling))
     for (let i = 5; i < 25; i++) states.push(machine.push(scoreWithTilt(60 + i * 0.5, motion, withoutTilt), true, handling))
     return states
   }
-  const maxLevel = (states: AlertState[]) => Math.max(...states.map((s) => s.level ?? 0))
 
   it('操作中に、傾きの変化だけで動きが超えても（ほかの動きは普段どおり）、音と重なって Lv.2 にしない。Lv.1 にはなる', () => {
     const states = runHandling(true, true, false)
@@ -233,7 +267,7 @@ describe('AlertLevelMachine：スマホを操作している間（#103）', () =
 
   it('操作を始める直前に、傾きだけで超えた分は、操作中の「直近 3秒」に数えない', () => {
     // 手に取る動き（傾き）が先に来て、そのあと画面がつく、の順。時刻はまとまりごとに覚えているので、前の分は持ち越さない
-    const machine = new AlertLevelMachine()
+    const machine = new AlertLevelMachine(withTiltOptions)
     for (let i = 0; i < 5; i++) machine.push(score(60 + i * 0.5, 0.2))
     machine.push(scoreWithTilt(62.5, true, false), true, false)
     const states = [63, 63.5, 64, 64.5, 65].map((t) => machine.push({ ...scoreWithTilt(t, false, false) }, true, true))

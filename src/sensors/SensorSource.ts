@@ -33,7 +33,7 @@ export interface SpeedEvent extends SpeedSample {
 
 /**
  * スマホの操作の知らせ（#103）：画面へのタッチ・このアプリが前に出た（visible）・裏に回った（hidden。画面を消したときも）。
- * 操作している間は、Lv.2 の「動き」から傾きの変化を外す（core/handling.ts）
+ * 操作中かは、記録・解析ビューに残す（core/handling.ts）。Lv.2 の「動き」から傾きの変化を外すのは、#113 からいつも
  */
 export interface HandlingEvent extends HandlingSample {
   kind: 'handling'

@@ -13,6 +13,8 @@
  * - 上げる閾値と下げる閾値を分ける（ヒステリシス。境目で行き来しない）
  * - 「誤検知なので解除」のあとは、その出来事が収まるか 30秒たつまで上げない（クールダウン）
  * - Lv.2 は音と動きの両方を条件にする（急に走っただけ・大きな音だけで、周りに聞こえる演出をしない）
+ * - Lv.2 の「動き」には、傾きの変化を入れない（#113）。スマホを手に取る・ポケットから出し入れすると、傾きが 40〜80度変わり、
+ *   同時に布や手がマイクにこすれる高い音が出て、それだけで Lv.2 になったため（実機 2026-12-23）。Lv.1（全体のスコア）には残す
  */
 import type { AnomalyResult } from './anomaly.ts'
 
@@ -35,10 +37,16 @@ export interface AlertOptions {
   bothWindowSec?: number
   /** 解除のあと、上げない時間の上限（秒）。既定 30 */
   cooldownSec?: number
-  /** まとまりの名前。既定 'audio' と 'motion'（featureVector.ts の FEATURE_GROUPS） */
+  /**
+   * まとまりの名前（featureVector.ts の FEATURE_GROUPS）。既定は 'audio' と 'motionWithoutTilt'（動きから傾きの変化を除いたもの。#113）。
+   * 'motion' を渡すと、傾きの変化も Lv.2 の条件に入る（#113 より前）
+   */
   audioGroup?: string
   motionGroup?: string
-  /** スマホを操作している間に、motionGroup の代わりに見るまとまり。既定 'motionWithoutTilt'（傾きの変化を除く。#103） */
+  /**
+   * スマホを操作している間に、motionGroup の代わりに見るまとまり。既定 'motionWithoutTilt'（傾きの変化を除く。#103）。
+   * #113 で motionGroup の既定も同じにしたので、既定のままなら操作中かどうかで変わらない
+   */
   handlingMotionGroup?: string
 }
 
@@ -79,7 +87,7 @@ export const ALERT_DEFAULTS: Readonly<Required<AlertOptions>> = {
   bothWindowSec: 3,
   cooldownSec: 30,
   audioGroup: 'audio',
-  motionGroup: 'motion',
+  motionGroup: 'motionWithoutTilt',
   handlingMotionGroup: 'motionWithoutTilt',
 }
 

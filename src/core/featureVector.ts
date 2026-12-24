@@ -55,13 +55,14 @@ function indicesWhere(test: (f: FeatureSpec) => boolean): number[] {
   return FEATURES.flatMap((f, i) => (test(f) ? [i] : []))
 }
 
-/** スマホを操作している間に、Lv.2 の「動き」として見るまとまりの名前（傾きの変化を除く。#103） */
+/** Lv.2 の「動き」として見るまとまりの名前（傾きの変化を除く。#103 で操作中だけ、#113 でいつも） */
 export const MOTION_WITHOUT_TILT = 'motionWithoutTilt'
 
 /**
  * まとまり。異常スコアで、まとまりごとの d² を出すのに使う（警戒レベルの「音と動きの両方」）。
  * 動きは、全部（motion）と、傾きの変化を除いたもの（motionWithoutTilt）の2つを出す。
- * スマホを手に取って操作すると傾きの変化だけが大きく外れるので、操作中は後者で「動きが超えたか」を見る（#103、alertLevel.ts）
+ * スマホを手に取る・ポケットから出し入れすると傾きの変化だけが大きく外れるので、Lv.2 では後者で「動きが超えたか」を見る
+ * （#103 で操作中だけ、#113 でいつも。alertLevel.ts）。全体（motion）は解析ビューで見比べるのに残す
  */
 export const FEATURE_GROUPS: readonly FeatureGroup[] = [
   ...(['audio', 'motion'] as const).map((group) => ({ name: group, indices: indicesWhere((f) => f.group === group) })),
