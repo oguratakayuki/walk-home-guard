@@ -4,6 +4,7 @@
 
 | ファイル | 内容 |
 |---|---|
+| [pitch.md](pitch.md) | 1ページの紹介。目的・取り組んだこと・学んだこと・今後 |
 | [01-features.md](01-features.md) | 機能の一覧。どこまで実装済みで、何が予定か |
 | [02-data-flow.md](02-data-flow.md) | データの流れ。何を端末に保存し、何を保存しないか |
 | [03-processing-flow.md](03-processing-flow.md) | 処理の流れ。計測の周期、警戒レベルの判定、開発と CI の流れ |
