@@ -77,7 +77,7 @@ flowchart LR
 
 ## 振り返り（金曜〜日曜）
 
-`docs/pm/retro/YYYY-Www.md`（例：`2026-W52.md`）に書きます。
+Sprint 2 からは、「Sprint n レビューと振り返り」の Issue（ラベル `type: event`）に書きます（[scrum.md](scrum.md) の「イベントの Issue」）。Sprint 1 までは `docs/pm/retro/YYYY-Www.md`（例：`2026-W52.md`）に書きました。形は次のとおりです。
 
 ```markdown
 # Sprint n（YYYY-MM-DD〜）
@@ -98,7 +98,7 @@ flowchart LR
 |---|---|
 | 技術の判断（構成・手法・ライブラリ） | docs/design/ の ADR |
 | 優先度・スコープ・期限 | 該当 Issue のコメント |
-| スプリントの目標と振り返り | docs/pm/retro/ |
+| スプリントの目標と振り返り | プランニング・振り返りの Issue（`type: event`。Sprint 1 までは docs/pm/retro/） |
 | 進め方の Spike の結果（例：ローカル LLM に任せられるか） | docs/pm/spike-<Issue番号>-<名前>.md |
 
 ## Project のビュー
