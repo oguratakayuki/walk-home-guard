@@ -2,7 +2,7 @@
  * デイリー（/daily）の材料を集めて、Markdown で出す（docs/pm/scrum.md の「デイリー」の ① 読む）。
  *
  * 使い方（/daily のスキルが呼ぶ）
- *   node scripts/daily-status.ts
+ *   node scripts/pm/daily-status.ts
  *
  * 集めるもの
  * - 今のスプリント（ボードの Iteration）と、その項目の Status・見積もり・実績
@@ -17,7 +17,9 @@
  */
 import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { describeTask, type LlmTaskStatus } from './llmTask.ts'
+import { join } from 'node:path'
+import { repoRoot } from '../lib/repoRoot.ts'
+import { describeTask, type LlmTaskStatus } from '../llm/llmTask.ts'
 import {
   type BoardItem,
   type Comment,
@@ -170,11 +172,11 @@ async function ollamaStatus(): Promise<string> {
 
 /** 渡したタスクの状態を、1行ずつ。採用・不採用にしたものは出さない（終わったもの） */
 function llmTasks(): string[] {
-  const dir = new URL('../.llm/status/', import.meta.url)
+  const dir = join(repoRoot(), '.llm', 'status')
   if (!existsSync(dir)) return []
   return readdirSync(dir)
     .filter((name) => name.endsWith('.json'))
-    .map((name) => JSON.parse(readFileSync(new URL(name, dir), 'utf8')) as LlmTaskStatus)
+    .map((name) => JSON.parse(readFileSync(join(dir, name), 'utf8')) as LlmTaskStatus)
     .filter((status) => status.state !== 'accepted' && status.state !== 'rejected')
     .map((status) => `- ${describeTask(status, Date.now())}`)
 }

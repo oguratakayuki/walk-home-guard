@@ -175,10 +175,10 @@ Spike #41 で分かったこと：テストを先に渡すと誤りがすぐ分�
 
 **止まったら分かる**
 
-- 依頼は `scripts/ask-llm.ts` で渡す（`node scripts/ask-llm.ts <タスク> <モデル> <依頼.md> <答え.md>`。OLLAMA_URL は `.claude/settings.local.json` の環境変数）。確かめた結果は `--mark <タスク> accepted|rejected 理由` で残す。
+- 依頼は `scripts/llm/ask-llm.ts` で渡す（`node scripts/llm/ask-llm.ts <タスク> <モデル> <依頼.md> <答え.md>`。OLLAMA_URL は `.claude/settings.local.json` の環境変数）。確かめた結果は `--mark <タスク> accepted|rejected 理由` で残す。
 - 渡す前に、Ollama に届くか（`/api/tags`）を確かめる。
 - 答えは少しずつ届く（ストリーミング）ので、最後に届いた時刻を状態のファイルに書き続ける。2分届かなければ「止まった」、30分で終わらなければ「時間切れ」とする。
-- 状態（実行中・確認待ち・止まった・時間切れ・失敗・採用・不採用）は、手元のファイル（`.llm/status/<タスク>.json`、コミットしない）に残し、デイリー（`scripts/daily-status.ts`）で一覧にする。スクリプトが落ちて「実行中」のまま残っても、時刻から「止まった」と判断する。
+- 状態（実行中・確認待ち・止まった・時間切れ・失敗・採用・不採用）は、手元のファイル（`.llm/status/<タスク>.json`、コミットしない）に残し、デイリー（`scripts/pm/daily-status.ts`）で一覧にする。スクリプトが落ちて「実行中」のまま残っても、時刻から「止まった」と判断する。
 
 **誤りを通さない**（上から順に。どこかで落ちたら次に進まない）
 

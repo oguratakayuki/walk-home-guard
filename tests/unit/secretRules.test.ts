@@ -1,5 +1,5 @@
 /**
- * 秘匿情報の判定のルール（scripts/secretRules.ts、#70）の単体テスト。
+ * 秘匿情報の判定のルール（scripts/checks/secretRules.ts、#70）の単体テスト。
  *
  * 何を：メール・家の LAN の IP・API キーの形・ファイル名・作者のメール・手元の禁止語を、
  *       止めるべきものは止め、公開してよいもの（noreply のメール・127.0.0.1 など）は通すこと。
@@ -20,7 +20,7 @@ import {
   scanAuthorEmails,
   scanLines,
   scanPaths,
-} from '../../scripts/secretRules.ts'
+} from '../../scripts/checks/secretRules.ts'
 
 /** 1行だけを調べて、当たったルールの名前の一覧を返す */
 function rulesOf(text: string, denyWords: string[] = []): string[] {

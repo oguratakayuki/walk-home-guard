@@ -7,7 +7,7 @@ dist/
 .idea
 *.log
 
-# ローカル LLM に渡したタスクの状態（scripts/ask-llm.ts）。手元だけに置く
+# ローカル LLM に渡したタスクの状態（scripts/llm/ask-llm.ts）。手元だけに置く
 .llm/
 
 # ローカル LLM が考えた過程（モデルが英語で書く。依頼と答えだけを残す、#103）

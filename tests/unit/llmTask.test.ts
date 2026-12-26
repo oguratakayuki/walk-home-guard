@@ -1,5 +1,5 @@
 /**
- * ローカル LLM に渡したタスクの状態の判断（scripts/llmTask.ts）のテスト。
+ * ローカル LLM に渡したタスクの状態の判断（scripts/llm/llmTask.ts）のテスト。
  *
  * [このファイルが担保すること]（Issue #87、docs/pm/scrum.md の「止まったら分かる」）
  * - 答えが 2分届かなければ「止まった」、始めてから 30分で「時間切れ」と判断する。
@@ -12,7 +12,7 @@
  */
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { describeTask, isValidTaskName, judgeState, type LlmTaskStatus, readNdjson } from '../../scripts/llmTask.ts'
+import { describeTask, isValidTaskName, judgeState, type LlmTaskStatus, readNdjson } from '../../scripts/llm/llmTask.ts'
 
 const START = Date.parse('2026-12-23T10:00:00Z')
 const at = (minutes: number) => new Date(START + minutes * 60_000).toISOString()

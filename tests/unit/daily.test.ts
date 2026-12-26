@@ -1,5 +1,5 @@
 /**
- * デイリーの材料のまとめ方（scripts/daily.ts）のテスト。
+ * デイリーの材料のまとめ方（scripts/pm/daily.ts）のテスト。
  *
  * [このファイルが担保すること]（Issue #87）
  * - 今日を含むスプリントを、ボードの Iteration（開始日と日数）から正しく選ぶ。週の境目（日曜 → 月曜）でずれない
@@ -12,7 +12,7 @@
  */
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { addDays, type BoardItem, countByStatus, currentIteration, daysLeft, lastDailyAt, sumHours } from '../../scripts/daily.ts'
+import { addDays, type BoardItem, countByStatus, currentIteration, daysLeft, lastDailyAt, sumHours } from '../../scripts/pm/daily.ts'
 
 const SPRINTS = [
   { id: 'a', title: 'Sprint 1', startDate: '2026-12-21', duration: 7 },

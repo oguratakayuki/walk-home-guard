@@ -18,6 +18,6 @@
   - `tests/unit/`：部品の仕様。1つのモジュールを直接呼び、答えが分かっている入力（正弦波・無音など）で振る舞いを確かめる。ファイル名はモジュール名（`fft.test.ts`）。
   - `tests/integration/`：機能の仕様。合成シナリオを実機と同じ経路（PlaybackSource → …）で流し、docs/01-features.md の機能が実現できているかを確かめる。describe は「機能4：音の特徴量 — …」のように機能番号から始める。
   - `tests/architecture.test.ts`：設計の決まり（単体と一緒に流す）。
-- コミット・push の前に、git の hook が個人情報と秘密の値を確かめる（#70、`scripts/check-secrets.ts`）。止められたら `--no-verify` で飛ばさず、直すか PM に相談する。rebase などコミットを作り直す操作でも、コミッターのメールを noreply にする（`git -c user.email=... rebase ...`）
-- 見積もりと実績（#75、docs/pm/estimation.md）：着手の前に、WBS・三点見積もり・類推・COSMIC 法の4つで見積もり、食い違いを見る。着手のときに Issue へ「着手」で始まるコメントを書き、ボードを In Progress にする。マージのあと `node scripts/record-work-time.ts <Issue 番号>` で 実績(h)・AI の作業時間(h)・リードタイム(h)・人なら(h)（AI の作業時間 × 24。見積もりと比べる値、#85）をボードに入れる
+- コミット・push の前に、git の hook が個人情報と秘密の値を確かめる（#70、`scripts/checks/check-secrets.ts`）。止められたら `--no-verify` で飛ばさず、直すか PM に相談する。rebase などコミットを作り直す操作でも、コミッターのメールを noreply にする（`git -c user.email=... rebase ...`）
+- 見積もりと実績（#75、docs/pm/estimation.md）：着手の前に、WBS・三点見積もり・類推・COSMIC 法の4つで見積もり、食い違いを見る。着手のときに Issue へ「着手」で始まるコメントを書き、ボードを In Progress にする。マージのあと `node scripts/pm/record-work-time.ts <Issue 番号>` で 実績(h)・AI の作業時間(h)・リードタイム(h)・人なら(h)（AI の作業時間 × 24。見積もりと比べる値、#85）をボードに入れる
 - 確認は `npm run lint && npm test && npm run build`（`npm run test:unit`・`npm run test:integration` で片方だけ流せる）。CI も同じ内容。

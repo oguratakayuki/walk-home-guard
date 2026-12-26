@@ -73,7 +73,7 @@ flowchart LR
 - Issue の「完了の条件」がすべて満たされている
 - CI（lint・テスト・型チェックとビルド）が通っている
 - 関係する docs/ の 🔜 を ✅ にし、実装に合わせている。設計の判断があれば ADR に残している
-- PR に「人なら(h)」を書いている。マージのあと、`node scripts/record-work-time.ts <Issue 番号>` で 実績(h)・AI の作業時間(h)・リードタイム(h) を記録している
+- PR に「人なら(h)」を書いている。マージのあと、`node scripts/pm/record-work-time.ts <Issue 番号>` で 実績(h)・AI の作業時間(h)・リードタイム(h) を記録している
 
 ## 振り返り（金曜〜日曜）
 

@@ -127,7 +127,7 @@ Issue の本文の表のとおり（マイクと AudioWorklet 2h・DeviceMotion 
 | #70 | 0.13 | 3 | 23.3 |
 | #12 | 0.29 | 8.5 | 29.4 |
 
-- **中央値 24.4 を丸めて 24** にした（`scripts/workTime.ts` の `HUMAN_PER_AI`）
+- **中央値 24.4 を丸めて 24** にした（`scripts/pm/workTime.ts` の `HUMAN_PER_AI`）
 - 合計どうしの比（56 ÷ 4.07 = 13.8）は使わない。期間に別の作業が混じった Issue（#7 は運用のルール作り、#56 は Spike #25 と重なる）や、AI が長く計算した Issue（#9）の時間が大きく、全体を引っぱるため
 - 倍率は 5〜41 と広く、真ん中の半分は 11〜29。1件ごとの「人なら」は、半分から 1.2倍くらいまで外れうる。件数を足して見るときに使う値とする
 
@@ -154,8 +154,8 @@ Issue の本文の表のとおり（マイクと AudioWorklet 2h・DeviceMotion 
 ### 手順
 
 1. 着手のとき：AI が Issue に「着手」で始まるコメントを書き、ボードを In Progress にする（コメントの時刻が、リードタイムの始まりになる）
-2. マージのあと：AI が `node scripts/record-work-time.ts <Issue 番号>` を実行する。会話の記録（`~/.claude/projects/` の下）から4つの時間を求め、ボードに入れる。`--dry-run` で、ボードを変えずに値だけを見られる
-3. 計算の定義は `scripts/workTime.ts`、確かめは `tests/unit/workTime.test.ts`
+2. マージのあと：AI が `node scripts/pm/record-work-time.ts <Issue 番号>` を実行する。会話の記録（`~/.claude/projects/` の下）から4つの時間を求め、ボードに入れる。`--dry-run` で、ボードを変えずに値だけを見られる
+3. 計算の定義は `scripts/pm/workTime.ts`、確かめは `tests/unit/workTime.test.ts`
 
 ### 最初の記録：#12（解析ビュー）
 

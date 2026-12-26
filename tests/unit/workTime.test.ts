@@ -1,5 +1,5 @@
 /**
- * 作業時間の計算（scripts/workTime.ts、#75）の単体テスト。
+ * 作業時間の計算（scripts/pm/workTime.ts、#75）の単体テスト。
  *
  * 何を：会話の記録の時刻から、AI の作業時間・PM の対応時間・リードタイムを、決めた定義どおりに求めること。
  *       - PM の発言から、Claude の最後の返答までが AI の作業時間
@@ -12,7 +12,7 @@
  */
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { HUMAN_PER_AI, parseTranscriptLine, summarizeWorkTime, type TranscriptEvent, toHours, toHumanHours } from '../../scripts/workTime.ts'
+import { HUMAN_PER_AI, parseTranscriptLine, summarizeWorkTime, type TranscriptEvent, toHours, toHumanHours } from '../../scripts/pm/workTime.ts'
 
 /** 分をミリ秒にする（テストの時刻を「着手から何分」で書くため） */
 const min = (m: number) => m * 60 * 1000

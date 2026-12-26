@@ -11,7 +11,7 @@ description: walk-home-guard のデイリースクラム。ボード・git・PR�
 ## 1. 読む（PM に聞く前に）
 
 ```
-node --disable-warning=ExperimentalWarning scripts/daily-status.ts
+node --disable-warning=ExperimentalWarning scripts/pm/daily-status.ts
 ```
 
 出力（スプリント・前回からのコミット・開いている PR と APK・PM の判断待ち・ローカル LLM）を読む。
@@ -57,7 +57,7 @@ Sprint n（残り n日）ゴール：…
 ## 4. 残す（PM が確かめたあと）
 
 PM が「ok」などで確かめたら、スプリントの Issue にコメントで残す。見出しは必ず `## デイリー YYYY-MM-DD`
-（`scripts/daily.ts` の `DAILY_HEADING`。次のデイリーが、これで前回を見つける）。
+（`scripts/pm/daily.ts` の `DAILY_HEADING`。次のデイリーが、これで前回を見つける）。
 
 ```
 gh issue comment <スプリントの Issue> --body-file - <<'EOF'

@@ -45,7 +45,7 @@ npm run build    # 型チェックとビルド
 - 止めるもの：noreply 以外のメールアドレス、家の LAN の IP アドレス、API のキー・トークン・秘密鍵の形、`.env`・鍵のファイル、`recordings/`（実際の記録）
 - コミットのメールは noreply にします：`git -c user.email=4105216+oguratakayuki@users.noreply.github.com commit ...`
 - 住所・最寄り駅など、手元だけで止めたい語は `.git/info/secret-words` に1行1語で書きます（`.git` の中なので、リポジトリには入りません）
-- 誤検知のときは `--no-verify` で飛ばさず、ルール（`scripts/secretRules.ts`）を直します
+- 誤検知のときは `--no-verify` で飛ばさず、ルール（`scripts/checks/secretRules.ts`）を直します
 
 [^secret]: パスワードや API のキーのように、知られると他人に使われてしまう値。公開リポジトリに一度 push すると、消しても履歴やコピーに残る。
 
@@ -65,7 +65,7 @@ npm run build    # 型チェックとビルド
 | `src/sensors/` | 入力（SensorSource）。合成データ・再生・実機のマイクと加速度センサー・位置の速さ（DeviceSource）。将来は BLE |
 | `src/ui/` | 画面（React）。`analysis/` は解析ビュー |
 | `tests/` | テスト（`node --test`）。`unit/` は部品の仕様、`integration/` は機能の仕様、`architecture.test.ts` は設計の決まり |
-| `scripts/` | 開発用の道具（Node で手で動かす・git の hook から呼ぶ）。**アプリには入らない**。`debug/` は、実機の記録を流して判定を確かめるもの |
+| `scripts/` | 開発用の道具（Node で手で動かす・git の hook から呼ぶ）。**アプリには入らない**。`debug/` 実機の記録を流して判定を確かめる・`pm/` スクラムの進め方（デイリー・実績の記録）・`checks/` コミットと push の前の確かめ・`llm/` ローカル LLM に作業を渡す・`lib/` その共通の処理 |
 | `docs/design/` | 設計の判断（ADR） |
 
 ## ドキュメント

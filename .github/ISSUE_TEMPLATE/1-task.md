@@ -34,4 +34,4 @@ labels: 'type: task'
 
 - 前提・理由：
 
-<!-- Project で Priority・Size・見積もり(h) を設定する。着手のときに「着手」のコメントを書く。マージのあと scripts/record-work-time.ts で実績を入れる -->
+<!-- Project で Priority・Size・見積もり(h) を設定する。着手のときに「着手」のコメントを書く。マージのあと scripts/pm/record-work-time.ts で実績を入れる -->

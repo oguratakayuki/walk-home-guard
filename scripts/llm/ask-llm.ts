@@ -2,8 +2,8 @@
  * ローカル LLM（Ollama）に依頼の文面を渡し、答えをファイルに書く（docs/pm/scrum.md の「実装を渡すとき」、#87）。
  *
  * 使い方
- *   OLLAMA_URL=http://<PC の名前>:11434 node scripts/ask-llm.ts <タスク> <モデル> <依頼.md> <答え.md>
- *   node scripts/ask-llm.ts --mark <タスク> accepted|rejected [理由]   … Claude が確かめた結果を残す
+ *   OLLAMA_URL=http://<PC の名前>:11434 node scripts/llm/ask-llm.ts <タスク> <モデル> <依頼.md> <答え.md>
+ *   node scripts/llm/ask-llm.ts --mark <タスク> accepted|rejected [理由]   … Claude が確かめた結果を残す
  *
  * - OLLAMA_URL は環境変数（家の PC の名前・IP はリポジトリに書かない。.claude/settings.local.json）
  * - 渡す前に、届くか（/api/tags）を確かめる
@@ -16,10 +16,11 @@
  * 状態の判断と答えの読み方は llmTask.ts（テストあり）。ここは外の世界（ネットワーク・ファイル）に触れる部分。
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname, join, relative } from 'node:path'
+import { join, relative } from 'node:path'
+import { repoRoot } from '../lib/repoRoot.ts'
 import { isValidTaskName, judgeState, LLM_LIMITS, type LlmTaskState, type LlmTaskStatus, readNdjson } from './llmTask.ts'
 
-const ROOT = join(dirname(new URL(import.meta.url).pathname), '..')
+const ROOT = repoRoot()
 const STATUS_DIR = join(ROOT, '.llm', 'status')
 
 function statusPath(task: string): string {
@@ -141,7 +142,7 @@ if (args[0] === '--mark') {
   mark(task, state ?? '', note)
 } else {
   const [task, model, promptFile, answerFile] = args
-  if (!task || !model || !promptFile || !answerFile) fail('使い方：node scripts/ask-llm.ts <タスク> <モデル> <依頼.md> <答え.md>')
+  if (!task || !model || !promptFile || !answerFile) fail('使い方：node scripts/llm/ask-llm.ts <タスク> <モデル> <依頼.md> <答え.md>')
   if (!isValidTaskName(task)) fail('タスクの名前は、英数字・ハイフン・下線だけにする')
   console.log(`上限：止まった ${LLM_LIMITS.stallMs / 60_000}分・時間切れ ${LLM_LIMITS.timeoutMs / 60_000}分`)
   await ask(task, model, promptFile, answerFile)

@@ -4,9 +4,9 @@
  * （#75・#85）。計算は workTime.ts。
  *
  * 使い方（マージのあとに Claude Code が呼ぶ。手順は docs/pm/estimation.md）
- *   node scripts/record-work-time.ts <Issue 番号>                 求めて、ボードに入れる
- *   node scripts/record-work-time.ts <Issue 番号> --dry-run       求めるだけ（ボードは変えない）
- *   node scripts/record-work-time.ts <Issue 番号> --from <ISO 時刻> 着手の時刻を指定する（着手のコメントがない Issue）
+ *   node scripts/pm/record-work-time.ts <Issue 番号>                 求めて、ボードに入れる
+ *   node scripts/pm/record-work-time.ts <Issue 番号> --dry-run       求めるだけ（ボードは変えない）
+ *   node scripts/pm/record-work-time.ts <Issue 番号> --from <ISO 時刻> 着手の時刻を指定する（着手のコメントがない Issue）
  *
  * - 着手：Issue の最初の「着手」で始まるコメントの時刻
  * - マージ：Issue が閉じた時刻（PR の Closes #n で、マージと同時に閉じる）
@@ -18,6 +18,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { repoRoot } from '../lib/repoRoot.ts'
 import { HUMAN_PER_AI, parseTranscriptLine, summarizeWorkTime, type TranscriptEvent, toHours, toHumanHours } from './workTime.ts'
 
 const OWNER = 'oguratakayuki'
@@ -36,7 +37,7 @@ function ghJson<T>(...args: string[]): T {
 
 /** このリポジトリの会話の記録があるディレクトリ。Claude Code は、場所の / や . を - に置き換えた名前で保存する */
 function transcriptDir(): string {
-  const cwd = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim()
+  const cwd = repoRoot()
   return join(homedir(), '.claude', 'projects', cwd.replace(/[^A-Za-z0-9]/g, '-'))
 }
 
@@ -83,7 +84,7 @@ function boardIds(issueNumber: number) {
 
 function main(argv: string[]): void {
   const issueNumber = Number(argv[0])
-  if (!Number.isInteger(issueNumber)) throw new Error('使い方：node scripts/record-work-time.ts <Issue 番号> [--dry-run] [--from <ISO 時刻>]')
+  if (!Number.isInteger(issueNumber)) throw new Error('使い方：node scripts/pm/record-work-time.ts <Issue 番号> [--dry-run] [--from <ISO 時刻>]')
   const dryRun = argv.includes('--dry-run')
   const fromIndex = argv.indexOf('--from')
   const fromArg = fromIndex >= 0 ? argv[fromIndex + 1] : undefined

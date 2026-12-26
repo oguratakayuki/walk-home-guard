@@ -3,10 +3,10 @@
  * 見つかったら、理由を出して終了コード 1 で止める。判定のルールは secretRules.ts。
  *
  * 使い方（ふだんは git の hook が自動で呼ぶ。.githooks/ を参照）
- *   node scripts/check-secrets.ts staged          コミットの前：ステージした変更と、作者のメール
- *   node scripts/check-secrets.ts message <file>  コミットのメッセージ
- *   node scripts/check-secrets.ts push            push の前：送るコミットすべて（標準入力に git が渡す）
- *   node scripts/check-secrets.ts all             追跡しているすべてのファイル（CI）
+ *   node scripts/checks/check-secrets.ts staged          コミットの前：ステージした変更と、作者のメール
+ *   node scripts/checks/check-secrets.ts message <file>  コミットのメッセージ
+ *   node scripts/checks/check-secrets.ts push            push の前：送るコミットすべて（標準入力に git が渡す）
+ *   node scripts/checks/check-secrets.ts all             追跡しているすべてのファイル（CI）
  *
  * 手元だけの禁止語（住所・最寄り駅など）は .git/info/secret-words に1行1語で書く。
  * .git の中なので、リポジトリには入らない。
@@ -114,7 +114,7 @@ function main(): void {
   else if (mode === 'push') findings = commitsToPush(readFileSync(0, 'utf8')).flatMap((sha) => checkCommit(sha, words))
   else if (mode === 'all') findings = checkAll(words)
   else {
-    console.error('使い方：node scripts/check-secrets.ts staged | message <file> | push | all')
+    console.error('使い方：node scripts/checks/check-secrets.ts staged | message <file> | push | all')
     process.exit(2)
   }
 
@@ -126,7 +126,7 @@ function main(): void {
       '',
       '対処：該当の行やファイルを直してから、もう一度コミット・push してください。',
       'コミットのメールは noreply を使います：git -c user.email=4105216+oguratakayuki@users.noreply.github.com commit ...',
-      '誤検知のときは、--no-verify で飛ばさず、PM に相談してルール（scripts/secretRules.ts）を直します。',
+      '誤検知のときは、--no-verify で飛ばさず、PM に相談してルール（scripts/checks/secretRules.ts）を直します。',
     ].join('\n'),
   )
   process.exit(1)
