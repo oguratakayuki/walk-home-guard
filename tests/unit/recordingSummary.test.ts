@@ -1,5 +1,5 @@
 /**
- * 記録の結果のまとめ（scripts/recordingSummary.ts、#115）の単体テスト。
+ * 記録の結果のまとめ（scripts/debug/recordingSummary.ts、#115）の単体テスト。
  *
  * 何を：0.5秒ごとの警戒レベルから、Lv.2・Lv.1 以上の秒数、Lv.2 の回数と区間、ラベルごとの内訳を、決めた数え方で求めること。
  *       - 間が 10秒以内の Lv.2 は1回につなぐ。10秒より空けば別の回
@@ -11,7 +11,7 @@
  */
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { approximateHandling, episodes, formatSummary, labelAt, type LevelTick, summarize } from '../../scripts/recordingSummary.ts'
+import { approximateHandling, episodes, formatSummary, labelAt, type LevelTick, summarize } from '../../scripts/debug/recordingSummary.ts'
 
 /** 開始の時刻から、0.5秒ごとに levels の判定を並べる */
 function ticks(startSec: number, levels: readonly (number | null)[]): LevelTick[] {
@@ -84,7 +84,7 @@ describe('approximateHandling：handling.csv がない記録の近似', () => {
   })
 })
 
-describe('formatSummary：端末に出す行', () => {
+describe('formatSummary：ターミナルに出す行', () => {
   it('今の値を渡すと、変わったところだけに（今 n秒）を付ける', () => {
     const now = summarize(ticks(0, [2, 2, 2, 2]), labels)
     const changed = summarize(ticks(0, [2, 2, 1, 1]), labels)

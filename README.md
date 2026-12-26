@@ -65,6 +65,7 @@ npm run build    # 型チェックとビルド
 | `src/sensors/` | 入力（SensorSource）。合成データ・再生・実機のマイクと加速度センサー・位置の速さ（DeviceSource）。将来は BLE |
 | `src/ui/` | 画面（React）。`analysis/` は解析ビュー |
 | `tests/` | テスト（`node --test`）。`unit/` は部品の仕様、`integration/` は機能の仕様、`architecture.test.ts` は設計の決まり |
+| `scripts/` | 開発用の道具（Node で手で動かす・git の hook から呼ぶ）。**アプリには入らない**。`debug/` は、実機の記録を流して判定を確かめるもの |
 | `docs/design/` | 設計の判断（ADR） |
 
 ## ドキュメント

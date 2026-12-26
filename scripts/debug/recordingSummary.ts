@@ -1,14 +1,16 @@
 /**
+ * 【開発用】compare-recordings.ts だけが使う。アプリには入らない。
+ *
  * 記録を流した結果（0.5秒ごとの警戒レベル）を、比べやすい数字にまとめる（#115）。
  * 読み込み・パイプラインに流すのは compare-recordings.ts。ここは計算だけで、ファイルも画面も触らない（テストできるように）。
  *
  * #91・#103・#113 のたびに、記録ごとの Lv.2 の回数・秒数・区間を、手元のスクリプトで数え直していた。
  * 数え方（まとまりのつなぎ方・ラベルの割り当て）がそのたびに少しずつ違うと、前後で比べられないので、ここで1つに決める。
  */
-import type { HandlingSample } from '../src/core/handling.ts'
-import { parseLabelName } from '../src/sensors/recordingLabels.ts'
-import type { Label } from '../src/sensors/SensorSource.ts'
-import { labelTitle } from '../src/ui/analysis/labels.ts'
+import type { HandlingSample } from '../../src/core/handling.ts'
+import { parseLabelName } from '../../src/sensors/recordingLabels.ts'
+import type { Label } from '../../src/sensors/SensorSource.ts'
+import { labelTitle } from '../../src/ui/analysis/labels.ts'
 
 /** 判定の周期（秒）。src/core/pipeline.ts の BLOCK_SEC と同じ。1回の判定を、この秒数として数える */
 export const TICK_SEC = 0.5
@@ -133,7 +135,7 @@ export function approximateHandling(labels: readonly Label[], durationSec: numbe
 /** 秒を、小数1桁までの文字列にする（0.5秒きざみなので、それで足りる） */
 const sec = (s: number) => `${Number(s.toFixed(1))}秒`
 
-/** まとめを、端末に出す行にする。before を渡すと、今（before）との差も出す */
+/** まとめを、ターミナルに出す行にする。before を渡すと、今（before）との差も出す */
 export function formatSummary(name: string, summary: RecordingSummary, before?: RecordingSummary): string[] {
   const diff = (now: number, was: number | undefined) => (was === undefined || was === now ? '' : `（今 ${sec(was)}）`)
   const lines = [

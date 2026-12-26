@@ -1,11 +1,13 @@
 /**
+ * 【開発用】アプリからは呼ばれず、アプリにも入らない。判定を変える前後に、開発者が Mac のターミナルで動かして数字を見るための道具。
+ *
  * 実機の記録を今の判定で流し、Lv.2・Lv.1 以上の回数・秒数・区間と、ラベルごとの内訳を出す（#115）。
  * オプションを渡すと、今の判定とオプションを変えた判定の両方を流し、差を（今 n秒）と並べる。
  *
  * 使い方（説明は docs/02-data-flow.md の「録音ファイルの形式」→「記録で判定を比べる」）
- *   node scripts/compare-recordings.ts                         temp-data/ の記録をすべて流す
- *   node scripts/compare-recordings.ts <ディレクトリ> ...       指定したディレクトリの記録だけ流す
- *   node scripts/compare-recordings.ts --opts '<JSON>' ...     DetectionPipeline のオプションを変えて比べる
+ *   node scripts/debug/compare-recordings.ts                         temp-data/ の記録をすべて流す
+ *   node scripts/debug/compare-recordings.ts <ディレクトリ> ...       指定したディレクトリの記録だけ流す
+ *   node scripts/debug/compare-recordings.ts --opts '<JSON>' ...     DetectionPipeline のオプションを変えて比べる
  *     例：--opts '{"anomaly":{"learnDelaySec":15}}'
  *
  * - 記録は、同じ「日付_時刻」で始まるファイルの組（motion.csv・audio-features.csv・speed.csv・labels.csv・handling.csv）
@@ -16,11 +18,11 @@
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
-import { DetectionPipeline, type PipelineOptions } from '../src/core/pipeline.ts'
-import { detect } from '../src/sensors/detect.ts'
-import { PlaybackSource } from '../src/sensors/PlaybackSource.ts'
-import { loadRecording, type RecordingFiles } from '../src/sensors/recordingFiles.ts'
-import type { Recording } from '../src/sensors/SensorSource.ts'
+import { DetectionPipeline, type PipelineOptions } from '../../src/core/pipeline.ts'
+import { detect } from '../../src/sensors/detect.ts'
+import { PlaybackSource } from '../../src/sensors/PlaybackSource.ts'
+import { loadRecording, type RecordingFiles } from '../../src/sensors/recordingFiles.ts'
+import type { Recording } from '../../src/sensors/SensorSource.ts'
 import { approximateHandling, formatSummary, type LevelTick, type RecordingSummary, summarize } from './recordingSummary.ts'
 
 const DEFAULT_DIR = 'temp-data'
