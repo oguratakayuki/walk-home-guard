@@ -3,7 +3,7 @@
  *
  * [このファイルが担保すること]（Issue #21）
  * - 動き・速さ（と精度）・音の特徴量・ラベルを、届いた順にためて Recording にできる
- * - 速さの付いていない位置は残さない（判定で使わないため）
+ * - 速さの付いていない位置は残さない（判定で使わないため）。ただし前の位置からの距離があれば残す（#118）
  * - 生の音は、スイッチがオフなら残さない（他人の声を残さない）。オンでも上限の長さで止まり、特徴量は残り続ける
  * - 記録の途中で、増えた分だけを取り出せる（drain）。取り出した分をつなげる（assembleRecording）と、
  *   まとめて作った Recording と同じになる（端末の中に少しずつ保存し、途中で止められても残すため。recordingStore.ts）
@@ -40,6 +40,13 @@ describe('Recorder：ためて Recording にする', () => {
     assert.deepEqual(recording.handling, [{ t: 2.2, action: 'touch' }]) // スマホの操作（#103）
     assert.equal(recording.audioFeatures?.length, 1)
     assert.deepEqual(recording.labels, [{ name: 'transport:foot', startSec: 0, endSec: 2.5 }])
+  })
+
+  it('速さの付いていない位置でも、前の位置からの距離があれば残す（#118：地下で動いたかを見るため）', () => {
+    const recorder = new Recorder(1000)
+    recorder.onEvent({ kind: 'speed', t: 1, speedMps: null, accuracyM: 300 })
+    recorder.onEvent({ kind: 'speed', t: 6, speedMps: null, accuracyM: 250, moveM: 820, moveSec: 5 })
+    assert.deepEqual(recorder.toRecording().speed, [{ t: 6, speedMps: null, accuracyM: 250, moveM: 820, moveSec: 5 }])
   })
 
   it('生の音は、スイッチがオフなら残さない（音は空）', () => {

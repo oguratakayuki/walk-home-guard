@@ -4,7 +4,7 @@
  * | ためるもの | どこから | 書き出すファイル |
  * |---|---|---|
  * | 加速度・ジャイロ | 入力のイベント（motion） | motion.csv |
- * | 移動の速さ・位置の精度 | 入力のイベント（speed）。緯度経度は持たない（ADR-003 の ①。位置の履歴は #57） | speed.csv |
+ * | 移動の速さ・位置の精度・前の位置からの距離と秒数 | 入力のイベント（speed）。緯度経度は持たない（ADR-003 の ①。距離は #118。位置の履歴は #57） | speed.csv |
  * | スマホの操作（タッチ・前に出た・裏に回った） | 入力のイベント（handling。#103）。どこを押したかは持たない | handling.csv |
  * | 音の特徴量（0.5秒ごと） | 判定の結果（PipelineTick の audio）。音の時計にそろえ済みの値 | audio-features.csv |
  * | 生の音（スイッチがオンのときだけ・上限つき） | 入力のイベント（audio）。共通の時計にそろえてからためる | audio.wav |
@@ -82,8 +82,9 @@ export class Recorder {
         this.motion.push({ t: event.t, accel: event.accel, rotationRate: event.rotationRate })
         break
       case 'speed':
-        // 速さの付いていない位置は、判定に使わないので残さない
-        if (event.speedMps !== null) this.speed.push(withoutKind(event))
+        // 速さの付いていない位置は、判定に使わないので残さない。ただし、前の位置からの距離があれば残す
+        // （地下で速さが分からなくても、動いたかを見るため。#118）
+        if (event.speedMps !== null || event.moveM !== undefined) this.speed.push(withoutKind(event))
         break
       case 'handling':
         this.handling.push({ t: event.t, action: event.action })

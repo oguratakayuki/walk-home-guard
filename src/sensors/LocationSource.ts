@@ -4,6 +4,8 @@
  * - 速さは、GPS の受信機が直接はかった値（`coords.speed`、m/s）を使う。位置の差分からは求めない
  *   （ビルの間で位置が 10〜30m 飛んでも、崩れにくいため）
  * - **緯度経度は、受け取ったこの場所で捨てる**。イベントにも、info にも入れない
+ *   - 例外（#118）：前の位置からの距離を出すため、**直前の1点だけ**をこのクラスのメモリに置く。次の位置が届いたら
+ *     上書きし、止めたら消す。保存も、外への受け渡しもしない。イベントに入れるのは、距離（m）と秒数だけ
  * - 位置の許可がない・おおよその位置だけ許可された（速さが取れない）・端末の位置の機能がオフ、のときは、
  *   計測を止めずに、速さを流さないだけにする（パイプラインは動きだけで判定する）
  *
@@ -12,6 +14,7 @@
  */
 import { Capacitor } from '@capacitor/core'
 import { Geolocation, type Position } from '@capacitor/geolocation'
+import { distanceM, type LatLon } from '../core/geo.ts'
 import type { SensorListener } from './SensorSource.ts'
 
 /**
@@ -61,6 +64,8 @@ export class LocationSource {
   info: LocationInfo = newInfo('pending')
   private watchId: string | null = null
   private finish: (() => void) | null = null
+  /** 直前の位置と、その時刻（秒）。距離を出すためだけに持つ（#118）。どこにも渡さない */
+  private previous: { at: LatLon; t: number } | null = null
 
   /**
    * 速さを流し始める。stop() まで終わらない。
@@ -69,6 +74,7 @@ export class LocationSource {
    */
   async start(listener: SensorListener, startedAtMs: number, ready: Promise<LocationStatus>): Promise<void> {
     this.info = newInfo('pending')
+    this.previous = null
     const finished = new Promise<void>((resolve) => {
       this.finish = resolve
     })
@@ -88,7 +94,9 @@ export class LocationSource {
             return
           }
           const speedMps = speedOf(position)
-          // 緯度経度（position.coords.latitude・longitude）は読まない。ここで捨てる
+          const t = (performance.now() - startedAtMs) / 1000
+          // 緯度経度は、前の位置からの距離にするためだけに読み、直前の1点として上書きする（#118）
+          const move = this.moveFrom(position, t)
           this.info.status = 'on'
           this.info.count += 1
           if (speedMps === null) this.info.withoutSpeed += 1
@@ -96,7 +104,7 @@ export class LocationSource {
           this.info.lastAccuracyM = position.coords.accuracy
           // 時刻は、届いた時刻で付ける（GPS の時刻は端末の時計と別なので）。1秒ごとの判定には十分
           // 精度（m）は、記録モード（#21）で、速さをどれだけ信じてよいかを見るために一緒に流す
-          listener({ kind: 'speed', t: (performance.now() - startedAtMs) / 1000, speedMps, accuracyM: position.coords.accuracy })
+          listener({ kind: 'speed', t, speedMps, accuracyM: position.coords.accuracy, ...move })
         },
       )
       // 受け取り始めるのを待つ間に止められていたら、すぐ止める
@@ -108,7 +116,20 @@ export class LocationSource {
     return finished
   }
 
+  /**
+   * 前の位置からの距離（m）と秒数を返し、今の位置を「直前の1点」として覚える。最初の位置なら空（{}）を返す。
+   * 返す形を {} か { moveM, moveSec } にしているのは、イベントに `...` で混ぜるため（Ruby の Hash#merge）
+   */
+  private moveFrom(position: Pick<Position, 'coords'>, t: number): { moveM?: number; moveSec?: number } {
+    const at = { latitude: position.coords.latitude, longitude: position.coords.longitude }
+    const previous = this.previous
+    this.previous = { at, t }
+    if (previous === null) return {}
+    return { moveM: distanceM(previous.at, at), moveSec: t - previous.t }
+  }
+
   stop(): void {
+    this.previous = null
     if (this.watchId !== null) Geolocation.clearWatch({ id: this.watchId }).catch(() => {})
     this.watchId = null
     this.finish?.()

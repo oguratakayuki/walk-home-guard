@@ -42,4 +42,10 @@ export interface SpeedSample {
   speedMps: number | null
   /** 位置の精度（m）。記録モード（#21）で、速さがどれだけ確かかを見るために残す。分からなければ省く */
   accuracyM?: number
+  /**
+   * 前の位置からの距離（m）と、前の位置からの秒数（#118）。緯度経度の代わりに残す相対の値で、どこにいたかは分からない。
+   * 地下で速さが 0 で届いても、動いたかを見るため。最初の位置では省く。判定にはまだ使わない（Spike で確かめる）
+   */
+  moveM?: number
+  moveSec?: number
 }

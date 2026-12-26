@@ -8,7 +8,7 @@
  * - 読めない WAV（8bit・24bit・WAV でないもの）は、理由の分かるメッセージで止まる（黙って変な音を流さない）
  * - CSV は、列の順・見出しの大文字小文字・改行（\r\n）・先頭の BOM・空の行によらず読める。おかしな値は、行番号つきのメッセージで止まる
  * - 加速度の単位が違う（g 単位）・サンプリング周波数が壊れているファイルは止まる（黙って評価を狂わせない）
- * - 記録モード（#21）のファイル：速さ（精度つき・なし）と音の特徴量の CSV が往復で戻る。生の音がなく、特徴量だけでも読める。
+ * - 記録モード（#21）のファイル：速さ（精度つき・なし、前の位置からの距離と秒数つき。#118）と音の特徴量の CSV が往復で戻る。生の音がなく、特徴量だけでも読める。
  *   どちらもなければ止まる。ファイル名（先頭に日時が付いていてもよい）で、どのファイルかを見分けられる
  *
  * 単体テスト：手で組み立てたバイト列・文字列で、形式の扱いを確かめる。
@@ -259,6 +259,21 @@ describe('記録モードのファイル（#21）：速さ・音の特徴量', (
     ]
     assert.match(formatSpeedCsv(speed), /^t,speedMps,accuracyM\n/)
     assert.deepEqual(parseSpeedCsv(formatSpeedCsv(speed)), [speed[0], { t: 2, speedMps: 1.5, accuracyM: -1 }])
+  })
+
+  it('速さの CSV（#118）：前の位置からの距離と秒数があれば列を足し、往復で戻る。速さが分からなくても距離があれば残す', () => {
+    // 地下では速さが 0 か、付かないで届く。距離が残れば、動いたかをあとで見られる
+    const speed = [
+      { t: 1, speedMps: 0, accuracyM: 300 }, // 最初の位置：距離はまだない
+      { t: 6, speedMps: null, accuracyM: 250, moveM: 820, moveSec: 5 },
+      { t: 11, speedMps: 0, accuracyM: 40, moveM: 15, moveSec: 5 },
+      { t: 16, speedMps: null }, // 速さも距離もない：書かない
+    ]
+    const csv = formatSpeedCsv(speed)
+    assert.match(csv, /^t,speedMps,accuracyM,moveM,moveSec\n/)
+    // 緯度経度の列はない（どこにいたかは、記録から分からない）
+    assert.doesNotMatch(csv, /lat|lon/i)
+    assert.deepEqual(parseSpeedCsv(csv), speed.slice(0, 3))
   })
 
   it('スマホの操作の CSV（#103）：往復で戻る。知らない action は、行番号つきで止まる', () => {

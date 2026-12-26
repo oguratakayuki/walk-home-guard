@@ -9,7 +9,7 @@ flowchart TD
     subgraph sources["SensorSource（入力の共通の形）"]
         MIC["MicSource ✅<br/>マイク 48kHz"]
         MOT["MotionSource ✅<br/>加速度・ジャイロ 約60Hz"]
-        LOC["LocationSource ✅<br/>速さだけ 約1Hz（緯度経度は捨てる）"]
+        LOC["LocationSource ✅<br/>速さと前の位置からの距離 約1Hz（緯度経度は捨てる）"]
         HAN["HandlingSource ✅<br/>画面へのタッチ・前に出た／裏に回った"]
         FILE["録音ファイル ✅<br/>WAV ＋ IMU の CSV（loadRecording）"]
         SYN["合成シナリオ ✅<br/>（synthesize）"]
@@ -65,7 +65,7 @@ flowchart TD
 | `PlaybackSource` | `src/sensors/PlaybackSource.ts` | `Recording` を流す。`speed` は 1 で等倍、`Infinity` で待たずに流す。音は 1024 サンプルずつ。音の特徴量だけの記録（#21）なら、特徴量を 0.5秒ごとに流す（パイプラインの `pushAudioFeatures`） |
 | `MicSource` | `src/sensors/MicSource.ts` | 実機のマイク。自動の加工をオフにし、AudioWorklet（`public/audio/capture-processor.js`）から 1024 サンプルずつ、共通の時計の時刻を付けて流す。止められたら自動で再開する。設定・周波数・再開の回数を `info` に持つ |
 | `MotionSource` | `src/sensors/MotionSource.ts` | 実機の加速度・ジャイロ（`devicemotion`）。`toMotionSample`（`deviceMotion.ts`）で `MotionSample` にする。届いた周波数を `info` に持つ |
-| `LocationSource` | `src/sensors/LocationSource.ts` | 実機の移動の速さ（#82）。`@capacitor/geolocation` で 1秒ごとに位置を受け取り、GPS が直接はかった速さ（`coords.speed`）だけを `SpeedEvent` にして流す。緯度経度はここで捨てる（[ADR-003](design/adr-003-location-history.md) の ①）。許可がない・おおよその位置だけのときは流さない |
+| `LocationSource` | `src/sensors/LocationSource.ts` | 実機の移動の速さ（#82）。`@capacitor/geolocation` で 1秒ごとに位置を受け取り、GPS が直接はかった速さ（`coords.speed`）と、前の位置からの距離・秒数（#118）を `SpeedEvent` にして流す。緯度経度はここで捨てる。距離のために、直前の1点だけをメモリに置く（[ADR-003](design/adr-003-location-history.md) の ① と追記）。許可がない・おおよその位置だけのときは流さない |
 | `DeviceSource` | `src/sensors/DeviceSource.ts` | `MicSource`・`MotionSource`・`LocationSource` を1本にまとめ、共通の時計（計測開始からの秒）と 1秒ごとのハートビートを持つ。時刻のそろえ方は [ADR-005](design/adr-005-live-input-timing.md) |
 | `HandlingSource` | `src/sensors/HandlingSource.ts` | スマホの操作の知らせ（#103）。このアプリの画面へのタッチ（`pointerdown`。押した場所は持たない）と、前に出た・裏に回った（`visibilitychange`）を `HandlingEvent` にして流す。始めたときの状態も1回流す |
 | `startKeepAlive()`・`stopKeepAlive()` | `src/sensors/keepAlive.ts` | アプリ版でだけ、画面を消しても計測を続ける仕組み（フォアグラウンドサービスと、WebView に「見えている」と思わせる。[ADR-004](design/adr-004-background-webview.md)）をオン・オフする。`DeviceSource` が、マイクと位置の許可を得た直後にオンにし、停止で戻す。位置の許可があれば、サービスの種類に「位置」も足す（画面を消しても速さが届く） |
@@ -133,7 +133,7 @@ flowchart TD
 | 音（どちらか） | WAV[^wav]。16bit 整数か 32bit 浮動小数点。2ch 以上は平均してモノラルにする | `audio.wav` |
 | 音の特徴量（どちらか） | CSV[^csv]。見出し `t,rmsDb,centroidHz,highRatio,fluxDb,snrDb`。記録モードは、ふつうは生の音を残さず、これを残す | `audio-features.csv` |
 | 動き | CSV。見出し `t,ax,ay,az,gx,gy,gz`（列の順は自由）。t は秒、加速度は重力込みの m/s²、ジャイロは度/秒 | `motion.csv` |
-| 速さ（任意） | CSV。見出し `t,speedMps`、任意で `accuracyM`（位置の精度）。速さの付いていない位置は書かない。緯度経度は持たない | `speed.csv` |
+| 速さ（任意） | CSV。見出し `t,speedMps`、任意で `accuracyM`（位置の精度）・`moveM`・`moveSec`（前の位置からの距離と秒数。#118）。-1 は分からない。速さも距離もない位置は書かない。緯度経度は持たない | `speed.csv` |
 | スマホの操作（任意） | CSV。見出し `t,action`。action は `touch`・`visible`・`hidden`（#103）。#103 より前の記録にはない（操作していないとみなす） | `handling.csv` |
 | ラベル（任意） | CSV。見出し `name,startSec,endSec`。記録中のボタンの区間は `transport:bus`、印は `event:signal_stop` のような名前 | `labels.csv` |
 
