@@ -53,10 +53,6 @@ export default function App() {
           <p className="note">
             マイクと加速度センサーの値は、この端末の中だけで処理します。外部には送信しません。
           </p>
-          {/* Spike #25 の試験の画面へ。アプリ版（Capacitor）では URL を打てないので、ここから開く。試験が終わったら消す */}
-          <p className="note">
-            <a href="/spike-25.html">試験：画面オフでの計測（#25）</a>
-          </p>
         </>
       )}
       {/* key が変わると、React は部品を作り直す（中の状態も最初から） */}

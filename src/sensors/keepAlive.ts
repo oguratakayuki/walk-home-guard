@@ -8,7 +8,7 @@
  * 2. WebView に「見えている」と思わせ続ける（android の KeepVisibleWebView）：これがないと、
  *    画面が消えて約1分で、WebView がページの JavaScript と音の処理を止める
  *
- * 試験の画面（src/spike/background/main.ts）で確かめた手順と同じ。
+ * Spike #25 の試験の画面で確かめた手順と同じ（結果は ADR-004。試験の画面は #125 で消した）。
  */
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { ForegroundService, ServiceType } from '@capawesome-team/capacitor-android-foreground-service'
