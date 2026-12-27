@@ -41,6 +41,7 @@ function tick(t: number, { level = 0, d2 = 5, gated = false, inVehicle = false, 
     motion: { t } as MotionFeatures,
     x: [1, 2],
     activity: inVehicle ? 'vehicle' : 'walk',
+    rawActivity: inVehicle ? 'vehicle' : 'walk',
     transport: { t, mode: inVehicle ? 'vehicle' : 'foot', by: 'motion', movingByVehicle: inVehicle, speedMps: null },
     anomaly: {
       t,

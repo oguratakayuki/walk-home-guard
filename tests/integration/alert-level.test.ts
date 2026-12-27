@@ -166,6 +166,41 @@ describe('機能7：警戒レベル — ポケット・バッグの中で歩く�
 })
 
 /**
+ * [手に持って腕を振って歩く]（#120、ADR-006 の追記）
+ * 実機（12/26・12/27）で、手に持って腕を振って歩くと、歩くリズムが取れず、もみ合いと判定された（12/27 は 120回中 100回）。
+ * もみ合いは乗り物の中でも上げてよい動きで、普段の状態としても覚えない。
+ * 回転が 2歩ごとにくり返し、歩く速さで進んでいれば「歩く」に見直すことを担保する。
+ * 速さが分からない間（地下・屋内）は、見逃しを避けるため、もみ合いのままにする（PM 2026-12-27）
+ */
+describe('機能7：警戒レベル — 手に持って腕を振って歩く（#120）', () => {
+  it('歩く速さなら、もみ合いにせず「歩く」。Lv.2 にはならない。持ち方が変わった直後の Lv.1 は、覚え直すと Lv.0 に戻る', async () => {
+    const { ticks, states } = await runScenario('swingWalk')
+    const swinging = between(ticks, 72, 190)
+    assert.ok(swinging.every((t) => t.rawActivity === 'struggle' || t.rawActivity === 'walk'), '①は、もみ合いらしい（見直す前）')
+    assert.deepEqual(swinging.filter((t) => t.activity === 'struggle').map((t) => t.t), [])
+    assert.ok(states.every((s) => s.level !== 2))
+    assert.equal(states.at(-1)!.level, 0)
+  })
+
+  it('速さが分からなければ、もみ合いのまま（見逃しを避ける向き）', async () => {
+    const withoutSpeed = synthesize([
+      { durationSec: 70, gait: 'walk', sound: 'street' },
+      { durationSec: 30, gait: 'swingWalk', sound: 'street' },
+    ])
+    const { ticks } = await runRecording(withoutSpeed)
+    assert.ok(between(ticks, 75, 100).every((t) => t.activity === 'struggle'))
+  })
+
+  it('歩いている途中につかまれて叫ぶと、速さが歩く速さのまま残っていても、今までどおり 2秒以内に Lv.2', async () => {
+    const { ticks, states } = await runScenario('grabbedWhileWalking')
+    // 見直しで「歩く」に変えた 0.5秒がない（回転が不規則なため）
+    assert.deepEqual(ticks.filter((t) => t.rawActivity === 'struggle' && t.activity !== 'struggle').map((t) => t.t), [])
+    const lv2 = states.find((s) => s.level === 2)
+    assert.ok(lv2 && lv2.t <= 72, `${lv2?.t}`)
+  })
+})
+
+/**
  * [持ち方が変わる]（#91）
  * 実機では、持ち方は道中で変わる（手・ポケット・バッグ。PM 2026-12-21）。「普段の状態」が最初の持ち方のままだと、
  * 持ち替えたあと、ずっと Lv.1 から戻らなかった（#91 より前は 92秒から 216.5秒まで Lv.1、302秒からまた Lv.1）。

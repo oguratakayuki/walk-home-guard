@@ -8,6 +8,7 @@
  * - センサーの周波数（50・60・100Hz）や、値が届く間隔の揺らぎによらず、ほぼ同じ結果になる
  *   （機種によって検知の結果が変わらない。リスク R5）
  * - 窓が埋まる 2秒後から、0.5秒ごとに決まった時刻で特徴量が出る
+ * - 回転のくり返しの強さが、腕を振る回転で高く、不規則な回転で低い。4秒の窓で見る（#120）
  *
  * 単体テスト：部品（MotionFeatureExtractor）を直接呼び、答えが分かっている入力で振る舞いを確かめる。
  * 「歩く → 走り出す」のような機能として実現したいことは、結合テスト
@@ -118,6 +119,49 @@ describe('MotionFeatureExtractor：性質が分かっている動き', () => {
     // 6.5秒の窓は [4.5, 6.5)。最初の 0.5秒は 60°、最後の 0.5秒は 30°
     assert.ok(Math.abs(at(features, 6.5).pitchChangeDeg - 30) < 0.5, `${at(features, 6.5).pitchChangeDeg}`)
     assert.ok(at(features, 4.5).pitchChangeDeg < 1e-9, `${at(features, 4.5).pitchChangeDeg}`)
+  })
+})
+
+/**
+ * [回転のくり返しの強さ]（Issue #120）
+ * 手に持って腕を振ると、回転が 2歩ごと（約 0.9Hz）に同じ形をくり返す。もみ合いは不規則。
+ * 0.9Hz は 2秒の窓に 2回分もないので、くり返しだけは 4秒の窓で見る。その窓の長さも確かめる
+ */
+describe('MotionFeatureExtractor：回転のくり返しの強さ（#120）', () => {
+  /** 1つの軸の回転を、正弦波で振る（腕の振り） */
+  const swing = (hz: number, amplitude: number) => (t: number) => ({ x: amplitude * Math.sin(2 * Math.PI * hz * t), y: 0, z: 0 })
+
+  it('0.9Hz で腕を振る回転は、くり返しの強さが 0.9 以上', () => {
+    const f = at(extractAll(measure(8, { rotation: swing(0.9, 150) })), 6)
+    assert.ok(f.gyroRepeat >= 0.9, `${f.gyroRepeat}`)
+  })
+
+  it('探す範囲（0.5〜3Hz）の外の、ゆっくりした回転（0.2Hz）は低い', () => {
+    const f = at(extractAll(measure(8, { rotation: swing(0.2, 150) })), 6)
+    assert.ok(f.gyroRepeat < 0.5, `${f.gyroRepeat}`)
+  })
+
+  it('不規則な回転（値ごとに乱数）は低い', () => {
+    const rng = createRng(7)
+    const noise = () => ({ x: 150 * (2 * rng() - 1), y: 150 * (2 * rng() - 1), z: 150 * (2 * rng() - 1) })
+    const f = at(extractAll(measure(8, { rotation: noise })), 6)
+    assert.ok(f.gyroRepeat < 0.3, `${f.gyroRepeat}`)
+  })
+
+  it('4秒の窓で見る：腕を振り始めて 1秒では低く、4秒たつと高い（2秒の窓なら、1.5秒でもう高くなる）', () => {
+    // 4秒までは静かに持ち、4秒から振る
+    const rotation = (t: number) => (t < 4 ? ZERO : swing(0.9, 150)(t))
+    const features = extractAll(measure(10, { rotation }))
+    assert.ok(at(features, 5).gyroRepeat < 0.6, `${at(features, 5).gyroRepeat}`)
+    assert.ok(at(features, 8).gyroRepeat >= 0.9, `${at(features, 8).gyroRepeat}`)
+  })
+
+  it('合成の「もみ合い」は低く、「手に持って腕を振って歩く」は高い', () => {
+    const median = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)]
+    const struggle = extractAll(synthesizeScenario('silentStruggle').motion).filter((f) => f.t >= 89 && f.t < 95)
+    assert.ok(median(struggle.map((f) => f.gyroRepeat)) < 0.5, 'もみ合い')
+    const swingWalk = extractAll(synthesizeScenario('swingWalk').motion).filter((f) => f.t >= 80)
+    assert.ok(median(swingWalk.map((f) => f.gyroRepeat)) >= 0.9, '腕を振って歩く')
   })
 })
 

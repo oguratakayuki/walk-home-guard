@@ -10,6 +10,10 @@
  * | stepStrength   | リズムのはっきりさ（自己相関の山の高さ、0〜1） | 歩く・走ると 1 に近い          |
  * | gyroMean       | 回転の速さ（ジャイロのノルム、度/秒）の平均    | 急に振り向く・スマホを落とす   |
  * | pitchChangeDeg | 窓の最初と最後の、スマホの傾き（ピッチ角）の差 | 構え直す・落とす               |
+ * | gyroRepeat     | 回転のくり返しの強さ（0〜1）。直近 **4秒** で見る | 手に持って腕を振ると 1 に近い。もみ合いは低い |
+ *
+ * gyroRepeat は異常スコアには入れない（featureVector.ts）。「もみ合いらしい」動きが、腕を振って歩いているのかを
+ * 見直すのに使う（activityReview.ts、#120）。腕の振りは約 0.9Hz（2歩で1往復）なので、2秒の窓では 2回分もなく測れない。
  *
  * 流れ：届いた値を、窓の中で一定の間隔（50Hz）に並べ直してから計算する。
  * センサーの周波数（機種で 50〜100Hz と違う）や、届く間隔の揺らぎで結果が変わらないようにするため。
@@ -27,6 +31,8 @@ export interface MotionFeatures {
   stepStrength: number
   gyroMean: number
   pitchChangeDeg: number
+  /** 回転のくり返しの強さ（0〜1）。直近 4秒の、回転の軸ごとの自己相関の山のうち、いちばん高いもの（#120） */
+  gyroRepeat: number
 }
 
 export interface MotionFeatureOptions {
@@ -61,6 +67,13 @@ const MIN_HALF_STRENGTH = 0.25
 const MIN_STEP_STRENGTH = 0.5
 /** ピッチ角を求めるとき、加速度を平均する長さ（秒）。歩く揺れをならして、重力の向きだけを取り出す */
 const PITCH_AVERAGE_SEC = 0.5
+/**
+ * 回転のくり返しを見る窓（秒）と、探す周期の範囲（Hz）。腕の振り（約 0.9Hz）を 3回以上含む長さにする（#120）。
+ * 窓が埋まるまで（見守りを始めて 4秒）は、埋まっていない前の部分を最初の値で埋めるので、くり返しは低く出る
+ */
+const REPEAT_WINDOW_SEC = 4
+const REPEAT_MIN_HZ = 0.5
+const REPEAT_MAX_HZ = 3
 
 /**
  * 加速度・ジャイロの値を1件ずつ受け取り、0.5秒ごとに特徴量を返す。
@@ -76,8 +89,8 @@ const PITCH_AVERAGE_SEC = 0.5
 export class MotionFeatureExtractor {
   private readonly windowSec: number
   private readonly blockSec: number
-  /** 窓の中の格子の点の数（2秒 × 50Hz = 100） */
-  private readonly gridSize: number
+  /** 古い値を捨てずに持つ長さ（秒）。窓（2秒）と、回転のくり返しの窓（4秒）の長いほう */
+  private readonly keepSec: number
 
   /** まだ使う値。先頭は、次の窓の始まりより前の最後の値（補間に使う） */
   private samples: MotionSample[] = []
@@ -87,7 +100,7 @@ export class MotionFeatureExtractor {
   constructor(options: MotionFeatureOptions = {}) {
     this.windowSec = options.windowSec ?? 2
     this.blockSec = options.blockSec ?? 0.5
-    this.gridSize = Math.round(this.windowSec * GRID_HZ)
+    this.keepSec = Math.max(this.windowSec, REPEAT_WINDOW_SEC)
   }
 
   /** 値を1件渡す。これで締められた窓の特徴量を、古い順に返す（0件のこともある） */
@@ -108,8 +121,8 @@ export class MotionFeatureExtractor {
 
   /** 時刻 end で終わる窓の特徴量を作る */
   private finishWindow(end: number): MotionFeatures {
-    const accel = this.resample(end, (s) => s.accel)
-    const rotation = this.resample(end, (s) => s.rotationRate)
+    const accel = this.resample(end, this.windowSec, (s) => s.accel)
+    const rotation = this.resample(end, this.windowSec, (s) => s.rotationRate)
     const accelNorm = accel.map(norm)
     const { stepHz, stepStrength } = stepRhythm(accelNorm)
     return {
@@ -121,19 +134,21 @@ export class MotionFeatureExtractor {
       stepStrength,
       gyroMean: mean(rotation.map(norm)),
       pitchChangeDeg: pitchChange(accel),
+      gyroRepeat: gyroRepeat(this.resample(end, REPEAT_WINDOW_SEC, (s) => s.rotationRate)),
     }
   }
 
   /**
-   * 窓 [end − 2秒, end) の値を、50Hz の格子の上に並べ直す（直線で補間する）。
+   * 窓 [end − windowSec, end) の値を、50Hz の格子の上に並べ直す（直線で補間する）。
    * 格子の点の前後に届いた2つの値を、時刻の近さで按分する。
    * 窓の始まりより前に値がなければ、最初の値をそのまま使う
    */
-  private resample(end: number, pick: (s: MotionSample) => Vec3): Vec3[] {
-    const start = end - this.windowSec
+  private resample(end: number, windowSec: number, pick: (s: MotionSample) => Vec3): Vec3[] {
+    const start = end - windowSec
+    const gridSize = Math.round(windowSec * GRID_HZ)
     const grid: Vec3[] = []
     let i = 0
-    for (let j = 0; j < this.gridSize; j++) {
+    for (let j = 0; j < gridSize; j++) {
       const t = start + j / GRID_HZ
       // 格子の時刻 t を挟む2つの値 samples[i], samples[i + 1] を探す（時刻は増える一方なので、i は戻らない）
       while (i + 1 < this.samples.length && this.samples[i + 1].t <= t) i++
@@ -149,9 +164,9 @@ export class MotionFeatureExtractor {
     return grid
   }
 
-  /** 次の窓の補間に要らなくなった古い値を捨てる。次の窓の始まりより前の値は、最後の1件だけ残す */
+  /** 次の窓の補間に要らなくなった古い値を捨てる。次の窓（長いほう）の始まりより前の値は、最後の1件だけ残す */
   private discardUsed(): void {
-    const nextStart = (this.nextBlock ?? 0) * this.blockSec - this.windowSec
+    const nextStart = (this.nextBlock ?? 0) * this.blockSec - this.keepSec
     let drop = 0
     while (drop + 1 < this.samples.length && this.samples[drop + 1].t <= nextStart) drop++
     if (drop > 0) this.samples = this.samples.slice(drop)
@@ -289,4 +304,33 @@ function averageVec(vectors: Vec3[]): Vec3 {
 
 function pitchDeg(gravity: Vec3): number {
   return (Math.atan2(gravity.y, Math.hypot(gravity.x, gravity.z)) * 180) / Math.PI
+}
+
+/**
+ * 回転のくり返しの強さ（#120）：回転の軸（x・y・z）ごとに自己相関を求め、0.5〜3Hz の範囲の山のうち、いちばん高いもの。
+ *
+ * 手に持って腕を振って歩くと、腕は振り子のように前後に回るので、回転のどれかの軸が同じ形をくり返す（実機で 0.97〜0.98）。
+ * もみ合いは向きも強さも不規則なので低い（合成のもみ合いで 0.33〜0.37）。
+ * 軸ごとに見るのは、大きさ（ノルム）にすると、前と後ろに振るたびに同じ値になり、周期が半分に見えるため。
+ * 山がなければ 0（負の山も 0 にそろえる）
+ */
+function gyroRepeat(rotation: Vec3[]): number {
+  const minLag = Math.floor(GRID_HZ / REPEAT_MAX_HZ)
+  const maxLag = Math.min(Math.ceil(GRID_HZ / REPEAT_MIN_HZ), rotation.length - 2)
+  let best = 0
+  for (const axis of ['x', 'y', 'z'] as const) {
+    const values = rotation.map((v) => v[axis])
+    const m = mean(values)
+    const x = values.map((v) => v - m)
+    let previous = autocorrelation(x, minLag - 1)
+    let current = autocorrelation(x, minLag)
+    for (let lag = minLag; lag <= maxLag; lag++) {
+      const next = autocorrelation(x, lag + 1)
+      // 山（左右より高いところ）だけを見る。ずらし幅が小さいところの、ただの「なだらかさ」を拾わないため
+      if (current >= previous && current > next) best = Math.max(best, current)
+      previous = current
+      current = next
+    }
+  }
+  return best
 }

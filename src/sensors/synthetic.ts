@@ -16,10 +16,11 @@ import type { Label, Recording } from './SensorSource.ts'
 /**
  * 体の動き：止まっている／歩く／走る／電車に乗っている／バスに乗っている／もみ合う（つかまれて振りほどく）／
  * スマホを手に持って立つ（手の震えで、止まっているより揺れる。#82）／
- * スマホをポケット・バッグに入れて歩く（左右の足で揺れ方が違い、揺れも回転も大きい。#83）。
+ * スマホをポケット・バッグに入れて歩く（左右の足で揺れ方が違い、揺れも回転も大きい。#83）／
+ * スマホを手に持って、腕を振って歩く（腕の振りの揺れで 1歩ごとの揺れが埋もれ、回転が 2歩ごとにくり返す。#120）。
  * 電車・バス・もみ合い・手に持って立つは、歩行のリズムがない動き。#56（歩いている間だけ警戒する）で、見分けられるかを確かめる
  */
-export type Gait = 'still' | 'walk' | 'run' | 'pocketWalk' | 'train' | 'bus' | 'struggle' | 'handheld'
+export type Gait = 'still' | 'walk' | 'run' | 'pocketWalk' | 'swingWalk' | 'train' | 'bus' | 'struggle' | 'handheld'
 
 /**
  * 周りの音：静か／街の雑音（車の走行音のような低い音）／叫び声／クラクション／
@@ -152,6 +153,24 @@ export const SCENARIOS = {
     { durationSec: 6, gait: 'struggle', sound: 'scream', label: 'grabbed' },
     { durationSec: 9, gait: 'run', sound: 'street', label: 'grabbed' },
   ],
+  /**
+   * 歩いている途中で、スマホを手に持ち、腕を振って歩く。速さ（GPS）つき（#120）。
+   * 腕の振りの揺れで歩くリズムが取れず、①は「もみ合いらしい」と判定する。回転のくり返しと速さで「歩く」に見直し、
+   * Lv.2 にならず、普段の状態として覚えてほしい。持ち方が変わった直後の Lv.1 は出てよい（#91 と同じ）
+   */
+  swingWalk: [
+    { durationSec: 70, gait: 'walk', sound: 'street', speedKmh: 4.5 },
+    { durationSec: 120, gait: 'swingWalk', sound: 'street', speedKmh: 4.5 },
+  ],
+  /**
+   * 歩いている途中に、つかまれてもみ合い、叫ぶ。GPS の速さは、歩く速さのまま残る（速さは遅れて届くため。#120）。
+   * 回転は不規則なので、見直しで「歩く」にせず、今までどおり Lv.2 まで上がってほしい
+   */
+  grabbedWhileWalking: [
+    { durationSec: 70, gait: 'walk', sound: 'street', speedKmh: 4.5 },
+    { durationSec: 6, gait: 'struggle', sound: 'scream', label: 'grabbed', speedKmh: 4.5 },
+    { durationSec: 9, gait: 'run', sound: 'street', label: 'grabbed', speedKmh: 4.5 },
+  ],
   /** 立ち止まったところを、声を出さずにもみ合う。音がないので Lv.1 止まりでよいが、見逃してはいけない（#56） */
   silentStruggle: [
     { durationSec: 70, gait: 'walk', sound: 'street' },
@@ -196,7 +215,7 @@ export function synthesize(segments: Segment[], options: SyntheticOptions = {}):
     const first = Math.ceil(startSec * motionRateHz)
     for (let i = first; i / motionRateHz < endSec; i++) {
       const t = i / motionRateHz
-      if (segment.gait === 'still' || segment.gait === 'walk' || segment.gait === 'run' || segment.gait === 'pocketWalk') {
+      if (segment.gait === 'still' || segment.gait === 'walk' || segment.gait === 'run' || segment.gait === 'pocketWalk' || segment.gait === 'swingWalk') {
         const gait = GAIT_PARAMS[segment.gait]
         gaitPhase += (2 * Math.PI * gait.stepHz) / motionRateHz
         motion.push(motionSample(t, gaitPhase, gait, gaussian))
@@ -237,12 +256,15 @@ interface GaitParams {
   asymmetry?: number
 }
 
-const GAIT_PARAMS: Record<'still' | 'walk' | 'run' | 'pocketWalk', GaitParams> = {
+const GAIT_PARAMS: Record<'still' | 'walk' | 'run' | 'pocketWalk' | 'swingWalk', GaitParams> = {
   still: { stepHz: 0, bounce: 0, sway: 0, turn: 0, accelNoise: 0.05, rotationNoise: 0.5 },
   walk: { stepHz: 1.8, bounce: 2, sway: 0.7, turn: 15, accelNoise: 0.3, rotationNoise: 3 },
   run: { stepHz: 2.8, bounce: 7, sway: 2, turn: 50, accelNoise: 1, rotationNoise: 10 },
   // 実機のポケット・バッグの歩行（揺れの中央 4〜5 m/s²・回転 70〜90 度/秒）に合わせた値
   pocketWalk: { stepHz: 1.9, bounce: 4.5, sway: 1.5, turn: 110, accelNoise: 0.6, rotationNoise: 8, asymmetry: 0.7 },
+  // 手に持って腕を振る（#120）。腕の振り（2歩で1往復）の揺れが、1歩ごとの揺れより ずっと大きい（bounce × asymmetry = 4.5 m/s²）。
+  // 回転も 2歩ごとにくり返す。実機（12/26・12/27）の揺れ 3〜5 m/s²・回転 130〜190 度/秒・リズムなしに合わせた値
+  swingWalk: { stepHz: 1.8, bounce: 0.3, sway: 0.5, turn: 220, accelNoise: 0.5, rotationNoise: 10, asymmetry: 15 },
 }
 
 /** 重力加速度（m/s²） */

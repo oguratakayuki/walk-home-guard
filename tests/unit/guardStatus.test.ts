@@ -39,6 +39,7 @@ function tick({ level = 0, leftSec = 0, activity = 'walk', gated = false, suppre
     motion: { t } as MotionFeatures,
     x: [],
     activity,
+    rawActivity: activity,
     transport: { t, mode: 'foot', by: 'motion', movingByVehicle: false, speedMps: null },
     anomaly: {
       t,

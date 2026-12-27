@@ -15,11 +15,11 @@ import type { MotionFeatures } from '../../src/core/motionFeatures.ts'
 
 /** 合成データでの典型的な値（docs/05-math.md の 4 の表） */
 const TYPICAL: Record<Activity, Omit<MotionFeatures, 't'>> = {
-  walk: { accelMean: 9.8, accelStd: 1.4, jerkMax: 28, stepHz: 1.8, stepStrength: 0.97, gyroMean: 10, pitchChangeDeg: 0.3 },
-  run: { accelMean: 9.8, accelStd: 4.9, jerkMax: 130, stepHz: 2.8, stepStrength: 0.97, gyroMean: 35, pitchChangeDeg: 1 },
-  still: { accelMean: 9.8, accelStd: 0.04, jerkMax: 2, stepHz: 0, stepStrength: 0.2, gyroMean: 0.7, pitchChangeDeg: 0.05 },
-  vehicle: { accelMean: 9.8, accelStd: 0.25, jerkMax: 13, stepHz: 0, stepStrength: 0.2, gyroMean: 7, pitchChangeDeg: 0.3 },
-  struggle: { accelMean: 11, accelStd: 4.7, jerkMax: 250, stepHz: 0, stepStrength: 0.26, gyroMean: 185, pitchChangeDeg: 12 },
+  walk: { accelMean: 9.8, accelStd: 1.4, jerkMax: 28, stepHz: 1.8, stepStrength: 0.97, gyroMean: 10, pitchChangeDeg: 0.3, gyroRepeat: 0.3 },
+  run: { accelMean: 9.8, accelStd: 4.9, jerkMax: 130, stepHz: 2.8, stepStrength: 0.97, gyroMean: 35, pitchChangeDeg: 1, gyroRepeat: 0.5 },
+  still: { accelMean: 9.8, accelStd: 0.04, jerkMax: 2, stepHz: 0, stepStrength: 0.2, gyroMean: 0.7, pitchChangeDeg: 0.05, gyroRepeat: 0.1 },
+  vehicle: { accelMean: 9.8, accelStd: 0.25, jerkMax: 13, stepHz: 0, stepStrength: 0.2, gyroMean: 7, pitchChangeDeg: 0.3, gyroRepeat: 0.3 },
+  struggle: { accelMean: 11, accelStd: 4.7, jerkMax: 250, stepHz: 0, stepStrength: 0.26, gyroMean: 185, pitchChangeDeg: 12, gyroRepeat: 0.35 },
 }
 
 const features = (t: number, activity: Activity): MotionFeatures => ({ t, ...TYPICAL[activity] })

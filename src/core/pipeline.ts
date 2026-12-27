@@ -9,7 +9,7 @@
  * pushHandling(s)   ─▶ スマホを操作中か（#103）。記録・解析ビューに残す。Lv.2 の判定は、既定では変わらない（#113）
  *
  * 今の動き（motionActivity.ts）・移動手段（transport.ts）から、警戒レベルを上げてよいか（risePolicy.ts）を決めて、
- * 警戒レベルに渡す（ADR-006）。
+ * 警戒レベルに渡す（ADR-006）。その間で、もみ合いらしい動きを、回転のくり返しと速さで見直す（activityReview.ts、#120）。
  * ```
  *
  * 音と動きの特徴量は、別々の呼び出しで出来上がる（音は 1024 サンプルごと、動きは約17ms ごとに届く）。
@@ -19,6 +19,7 @@
  * src/sensors/detect.ts の役目（core はブラウザの API にも sensors にも依存しない決まり）。
  * 処理の流れは docs/03-processing-flow.md の 2。
  */
+import { type ActivityReviewOptions, reviewActivity } from './activityReview.ts'
 import { type AlertOptions, AlertLevelMachine, type AlertState } from './alertLevel.ts'
 import { type AnomalyOptions, type AnomalyResult, AnomalyScorer } from './anomaly.ts'
 import { type AudioFeatureOptions, type AudioFeatures, AudioFeatureExtractor } from './audioFeatures.ts'
@@ -39,6 +40,7 @@ export interface PipelineOptions {
   motionActivity?: MotionActivityOptions
   transport?: TransportOptions
   rise?: RisePolicyOptions
+  review?: ActivityReviewOptions
   handling?: HandlingOptions
   /**
    * 片方だけが届いて、待ち合わせを待っている特徴量の上限（件数）。既定 20（0.5秒ごとなら 10秒分）。
@@ -54,8 +56,10 @@ export interface PipelineTick {
   motion: MotionFeatures
   /** 特徴ベクトル（featureVector.ts の FEATURES の順） */
   x: number[]
-  /** 今の動き（歩く・乗り物らしい など。#56） */
+  /** 今の動き（歩く・乗り物らしい など。#56）。もみ合いらしい動きを、回転のくり返しと速さで見直したあと（#120） */
   activity: Activity
+  /** ①（motionActivity.ts）の結果そのもの。見直す前。②（移動手段）はこちらを使う */
+  rawActivity: Activity
   /** 移動手段（歩き・乗り物・分からない。#82・ADR-006） */
   transport: TransportState
   anomaly: AnomalyResult
@@ -75,6 +79,7 @@ export class DetectionPipeline {
   private readonly motionActivity: MotionActivityTracker
   private readonly transport: TransportTracker
   private readonly risePolicy: RisePolicy
+  private readonly reviewOptions: ActivityReviewOptions
   private readonly handling: HandlingTracker
   private readonly maxPending: number
 
@@ -105,6 +110,7 @@ export class DetectionPipeline {
     this.motionActivity = new MotionActivityTracker(options.motionActivity)
     this.transport = new TransportTracker(options.transport)
     this.risePolicy = new RisePolicy(options.rise)
+    this.reviewOptions = options.review ?? {}
     this.handling = new HandlingTracker(options.handling)
     this.maxPending = options.maxPending ?? 20
   }
@@ -167,14 +173,16 @@ export class DetectionPipeline {
     dropUpTo(this.pendingMotion, key)
 
     const x = featureVector(audio, motion)
-    // ① 体の動き → ② 移動手段 → 上げてよいか（警戒の方針）の順に決める（ADR-006）
-    const activity = this.motionActivity.push(motion)
-    const transport = this.transport.push(motion.t, activity)
-    // 「普段の状態」は、歩いている間だけ覚える（走る・止まる・乗り物の中は覚えない。#56）
+    // ① 体の動き → ② 移動手段 → ①の見直し → 上げてよいか（警戒の方針）の順に決める（ADR-006）
+    const rawActivity = this.motionActivity.push(motion)
+    const transport = this.transport.push(motion.t, rawActivity)
+    // もみ合いらしいが、腕を振って歩く速さで進んでいれば「歩く」（#120）。②には渡さない（②の速さで見直すため）
+    const activity = reviewActivity(rawActivity, motion, transport, this.reviewOptions)
+    // 「普段の状態」は、歩いている間だけ覚える（走る・止まる・乗り物の中は覚えない。#56）。手に持って腕を振る歩きも覚える
     const anomaly = this.scorer.push(audio.t, x, activity === 'walk')
     // 結果は alert.gated に残る
     const alert = this.machine.push(anomaly, this.risePolicy.push(motion.t, activity, transport), this.handling.isHandling(audio.t))
-    return [{ t: audio.t, audio, motion, x, activity, transport, anomaly, alert }]
+    return [{ t: audio.t, audio, motion, x, activity, rawActivity, transport, anomaly, alert }]
   }
 }
 
