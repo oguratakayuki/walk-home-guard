@@ -5,6 +5,7 @@
  * - スコアのグラフの縦軸（log10(d² / 閾値)）が、警戒レベルの状態機械と同じ範囲で切り詰められる
  *   （グラフに見えている値が、判定に使われた値と同じになる）
  * - キャリブレーション中は値なし（null）にして、グラフの線を途切れさせる
+ * - 音・動きの線は、Lv.2 の判定に使うまとまり（音は大きさと急な変化だけ、動きは傾きなし）を描く（#113・#120）
  * - イベント履歴が、変わったところだけを拾い、原因 → 結果の順に並ぶ
  *   （正解の区間 → キャリブレーション → 乗り物 → 休む／再開 → レベル）
  * - 正解の区間ごとに、何秒で Lv.1・Lv.2 になったかを求められる
@@ -52,8 +53,11 @@ function tick(t: number, { level = 0, d2 = 5, gated = false, inVehicle = false, 
       baselineUpdated: true,
       lateLearned: 0,
       groups: [
-        { name: 'audio', d2: calibrating ? 0 : d2 * 2, threshold: 10 },
-        { name: 'motion', d2: calibrating ? 0 : d2 / 2, threshold: 10 },
+        // 全部のまとまり（audio・motion）は、Lv.2 に使うまとまりと違う値にして、グラフがどちらを描くかを見分ける
+        { name: 'audio', d2: calibrating ? 0 : d2 * 8, threshold: 10 },
+        { name: 'audioLoud', d2: calibrating ? 0 : d2 * 2, threshold: 10 },
+        { name: 'motion', d2: calibrating ? 0 : d2 * 8, threshold: 10 },
+        { name: 'motionWithoutTilt', d2: calibrating ? 0 : d2 / 2, threshold: 10 },
       ],
     },
     alert: { t, level, changed: false, smoothed: 0.25, audioRecent: false, motionRecent: false, suppressed: false, gated, handling },
@@ -88,7 +92,7 @@ describe('SCORE_LINES：閾値の横線', () => {
 describe('scoreSeries・levelSeries：グラフの系列', () => {
   const ticks = [tick(0, { level: null }), tick(0.5, { d2: 100 }), tick(1, { level: 1, d2: 10 })]
 
-  it('全体・音・動きの d² を、それぞれの閾値に対する比の対数にする。キャリブレーション中は null', () => {
+  it('全体・音・動きの d² を、それぞれの閾値に対する比の対数にする。音・動きは Lv.2 に使うまとまり（#113・#120）。キャリブレーション中は null', () => {
     const s = scoreSeries(ticks)
     assert.deepEqual(s.raw.map((p) => p.v), [null, 1, 0])
     assert.deepEqual(s.audio.map((p) => p.v), [null, Math.log10(20), Math.log10(2)])

@@ -38,7 +38,10 @@ export interface ScoreSeries {
   raw: Point[]
   /** 状態機械がならした値（これが閾値の線を続けて超えるとレベルが上がる） */
   smoothed: Point[]
-  /** 音だけ・動きだけの d²（Lv.2 の「音と動きの両方」の判定に使う） */
+  /**
+   * 音・動きのまとまりの d²（Lv.2 の「音と動きの両方」の判定に使うもの）。
+   * 状態機械の既定（音は大きさと急な変化だけ #120、動きは傾きなし #113）と同じまとまりを描く
+   */
   audio: Point[]
   motion: Point[]
 }
@@ -52,8 +55,8 @@ export function scoreSeries(ticks: readonly PipelineTick[]): ScoreSeries {
   return {
     raw: ticks.map((tick) => ({ t: tick.t, v: logRatio(tick.anomaly.d2, tick.anomaly.threshold, tick.anomaly.calibrating) })),
     smoothed: ticks.map((tick) => ({ t: tick.t, v: tick.alert.level === null ? null : tick.alert.smoothed })),
-    audio: ticks.map((tick) => group(tick, 'audio')),
-    motion: ticks.map((tick) => group(tick, 'motion')),
+    audio: ticks.map((tick) => group(tick, ALERT_DEFAULTS.audioGroup)),
+    motion: ticks.map((tick) => group(tick, ALERT_DEFAULTS.motionGroup)),
   }
 }
 

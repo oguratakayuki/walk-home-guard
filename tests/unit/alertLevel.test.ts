@@ -9,6 +9,7 @@
  * - Lv.2 は、音と動きの両方が直近 3秒に閾値を超えたときだけ（片方だけなら Lv.1 止まり）
  * - 歩いて移動していない間（riseAllowed が false）は上げない。下がる・解除はできる（#56）
  * - Lv.2 の「動き」は、傾きの変化を除いたまとまりで見る（#113）。傾きだけが外れても Lv.1 止まり
+ * - Lv.2 の「音」は、大きさと急な変化だけのまとまりで見る（#120）。高い音の割合だけが外れても Lv.1 止まり
  *
  * 単体テスト：異常スコア（AnomalyResult）を手で作って渡し、状態の移り方だけを確かめる。
  * 合成シナリオ（走り出す＋叫び声・クラクションなど）でのレベルの動きは、結合テスト
@@ -25,7 +26,9 @@ const TM = 20 // 動きの閾値
 
 /**
  * 異常スコアを作る。ratio は全体の d² の閾値に対する倍率。
- * audio・motion は、それぞれのまとまりが閾値を超えたか。motion は、動きの全部（motion）と、傾きの変化を除いたもの
+ * audio・motion は、それぞれのまとまりが閾値を超えたか。audio は、音の全部（audio）と、大きさと急な変化だけ
+ * （audioLoud。Lv.2 の既定、#120）の両方に同じ値を入れる（叫び声のように、大きさも外れた場面）。
+ * motion は、動きの全部（motion）と、傾きの変化を除いたもの
  * （motionWithoutTilt。Lv.2 の既定、#113）の両方に同じ値を入れる（傾き以外の動きが超えた場面）
  */
 function score(t: number, ratio: number, audio = false, motion = false): AnomalyResult {
@@ -41,6 +44,7 @@ function score(t: number, ratio: number, audio = false, motion = false): Anomaly
     lateLearned: 0,
     groups: [
       { name: 'audio', d2: audio ? 10 * TA : 1, threshold: TA },
+      { name: 'audioLoud', d2: audio ? 10 * TA : 1, threshold: TA },
       { name: 'motion', d2: motion ? 10 * TM : 1, threshold: TM },
       { name: 'motionWithoutTilt', d2: motion ? 10 * TM : 1, threshold: TM },
     ],
@@ -273,5 +277,37 @@ describe('AlertLevelMachine：スマホを操作している間（#103）', () =
     machine.push(scoreWithTilt(62.5, true, false), true, false)
     const states = [63, 63.5, 64, 64.5, 65].map((t) => machine.push({ ...scoreWithTilt(t, false, false) }, true, true))
     assert.ok(states.every((s) => !s.motionRecent))
+  })
+})
+
+/** 動きと、音の全部（audio）は超える。大きさと急な変化だけ（audioLoud）が超えるかを別に決める */
+function scoreWithPitchOnly(t: number, loud: boolean): AnomalyResult {
+  const base = score(t, 50, true, true)
+  const groups = base.groups.map((g) => (g.name === 'audioLoud' ? { ...g, d2: loud ? 10 * TA : 1 } : g))
+  return { ...base, groups }
+}
+
+/**
+ * [Lv.2 の音は、大きさと急な変化だけで見る]（Issue #120）
+ * 実機（2026-12-25 の電車の中・12-27 の歩いている途中）で、スマホをポケットから出すと、布にこもっていた音が開けて、
+ * 高い音の割合（centroidHz・highRatio）だけが大きく外れた。同時に揺れも外れるので、それだけで Lv.2 になった。
+ * そこで、Lv.2 の「音」は、音の大きさ（snrDb）と急な変化（fluxDb）のまとまりで見る。全体のスコア（Lv.1）には残る
+ */
+describe('AlertLevelMachine：Lv.2 の音は、大きさと急な変化だけで見る（#120）', () => {
+  function runAudio(machine: AlertLevelMachine, loud: boolean): AlertState[] {
+    for (let i = 0; i < 5; i++) machine.push(score(60 + i * 0.5, 0.2))
+    return Array.from({ length: 20 }, (_, i) => machine.push(scoreWithPitchOnly(62.5 + i * 0.5, loud)))
+  }
+
+  it('高い音の割合だけが外れ（スマホを出す）、動きと重なっても Lv.2 にしない。Lv.1 にはなる', () => {
+    assert.equal(maxLevel(runAudio(new AlertLevelMachine(), false)), 1)
+  })
+
+  it('大きさか急な変化も外れれば（叫び声・物の壊れる音）、Lv.2', () => {
+    assert.equal(maxLevel(runAudio(new AlertLevelMachine(), true)), 2)
+  })
+
+  it("audioGroup に 'audio' を渡せば、高い音の割合だけでも Lv.2（#120 より前の決まり）", () => {
+    assert.equal(maxLevel(runAudio(new AlertLevelMachine({ audioGroup: 'audio' }), false)), 2)
   })
 })

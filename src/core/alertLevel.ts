@@ -15,8 +15,11 @@
  * - Lv.2 は音と動きの両方を条件にする（急に走っただけ・大きな音だけで、周りに聞こえる演出をしない）
  * - Lv.2 の「動き」には、傾きの変化を入れない（#113）。スマホを手に取る・ポケットから出し入れすると、傾きが 40〜80度変わり、
  *   同時に布や手がマイクにこすれる高い音が出て、それだけで Lv.2 になったため（実機 2026-12-23）。Lv.1（全体のスコア）には残す
+ * - Lv.2 の「音」は、音の大きさと急な変化だけで見る（#120）。スマホをポケットから出すと、高い音の割合だけが外れ、
+ *   揺れと重なって Lv.2 になったため（実機 2026-12-25 の電車の中・12-27 の歩いている途中）。Lv.1（全体のスコア）には残す
  */
 import type { AnomalyResult } from './anomaly.ts'
+import { AUDIO_LOUD } from './featureVector.ts'
 
 export type AlertLevel = 0 | 1 | 2
 
@@ -38,8 +41,9 @@ export interface AlertOptions {
   /** 解除のあと、上げない時間の上限（秒）。既定 30 */
   cooldownSec?: number
   /**
-   * まとまりの名前（featureVector.ts の FEATURE_GROUPS）。既定は 'audio' と 'motionWithoutTilt'（動きから傾きの変化を除いたもの。#113）。
-   * 'motion' を渡すと、傾きの変化も Lv.2 の条件に入る（#113 より前）
+   * まとまりの名前（featureVector.ts の FEATURE_GROUPS）。既定は 'audioLoud'（音の大きさと急な変化だけ。#120）と
+   * 'motionWithoutTilt'（動きから傾きの変化を除いたもの。#113）。
+   * 'audio' を渡すと、高い音の割合も Lv.2 の条件に入る（#120 より前）。'motion' を渡すと、傾きの変化も入る（#113 より前）
    */
   audioGroup?: string
   motionGroup?: string
@@ -86,7 +90,7 @@ export const ALERT_DEFAULTS: Readonly<Required<AlertOptions>> = {
   downRatio: 0.5,
   bothWindowSec: 3,
   cooldownSec: 30,
-  audioGroup: 'audio',
+  audioGroup: AUDIO_LOUD,
   motionGroup: 'motionWithoutTilt',
   handlingMotionGroup: 'motionWithoutTilt',
 }

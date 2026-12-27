@@ -59,14 +59,23 @@ function indicesWhere(test: (f: FeatureSpec) => boolean): number[] {
 export const MOTION_WITHOUT_TILT = 'motionWithoutTilt'
 
 /**
+ * Lv.2 の「音」として見るまとまりの名前（音の大きさ snrDb と急な変化 fluxDb だけ。#120）。
+ * スマホをポケットから出すと、布にこもっていた音が開けて、高い音の割合（centroidHz・highRatio）だけが大きく外れる。
+ * 同時に揺れも外れるので、音の全部を見ると、出すだけで Lv.2 になった（実機 2026-12-25・12-27）。
+ * 叫び声・物の壊れる音は、大きさか急な変化が外れる（合成の叫び声で snrDb の z が 25、fluxDb が 17〜19）
+ */
+export const AUDIO_LOUD = 'audioLoud'
+
+/**
  * まとまり。異常スコアで、まとまりごとの d² を出すのに使う（警戒レベルの「音と動きの両方」）。
- * 動きは、全部（motion）と、傾きの変化を除いたもの（motionWithoutTilt）の2つを出す。
+ * 動きは、全部（motion）と、傾きの変化を除いたもの（motionWithoutTilt）の2つを出す。音も、全部（audio）と、大きさと急な変化だけ（audioLoud）の2つを出す。
  * スマホを手に取る・ポケットから出し入れすると傾きの変化だけが大きく外れるので、Lv.2 では後者で「動きが超えたか」を見る
- * （#103 で操作中だけ、#113 でいつも。alertLevel.ts）。全体（motion）は解析ビューで見比べるのに残す
+ * （#103 で操作中だけ、#113 でいつも。alertLevel.ts）。音の Lv.2 は audioLoud で見る（#120）。全体（audio・motion）は解析ビューで見比べるのに残す
  */
 export const FEATURE_GROUPS: readonly FeatureGroup[] = [
   ...(['audio', 'motion'] as const).map((group) => ({ name: group, indices: indicesWhere((f) => f.group === group) })),
   { name: MOTION_WITHOUT_TILT, indices: indicesWhere((f) => f.group === 'motion' && f.name !== 'pitchChangeDeg') },
+  { name: AUDIO_LOUD, indices: indicesWhere((f) => f.name === 'snrDb' || f.name === 'fluxDb') },
 ]
 
 /** 同じ時刻の音と動きの特徴量から、特徴ベクトルを作る */

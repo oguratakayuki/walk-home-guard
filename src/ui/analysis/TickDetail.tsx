@@ -13,6 +13,7 @@ import { ACTIVITY_LABELS, FEATURE_LABELS } from './labels.ts'
 /** まとまりの画面の名前（featureVector.ts の FEATURE_GROUPS） */
 const GROUP_TITLES: Record<string, string> = {
   audio: '音だけ',
+  audioLoud: '音の大きさと急な変化（Lv.2 に使う）',
   motion: '動きだけ',
   motionWithoutTilt: '動きだけ（傾きなし。Lv.2 に使う）',
 }
