@@ -65,7 +65,7 @@ flowchart LR
 
 1. **Backlog → Ready**：開発が Size と見積もり(h) の案を出し、PM が承認したら Ready にする。
 2. **スプリント計画**（月曜）：Ready から今週やるものを選んで Iteration に入れる。選んだ理由と、今週の目標を振り返りのファイルの冒頭に書く。
-3. **In Progress → In Review**：ブランチで作業し、PR（`Closes #n`）を出す。PR には「人なら(h)」と見積もりとの差の理由、見つかった課題を書く。
+3. **In Progress → In Review**：ブランチで作業し、PR（`Closes #n`）を出す。本文の見出しと書き方は [pr-writing.md](pr-writing.md)（#137）。PR には「人なら(h)」と見積もりとの差の理由、見つかった課題を書く。
 4. **In Review → Done**：PM が確認して OK を出したら、手元で fast-forward でマージする。PM が使った時間を 実績(h) に入れる。
 
 ## 完了の定義（Definition of Done）
