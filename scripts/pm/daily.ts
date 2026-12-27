@@ -24,6 +24,10 @@ export interface BoardItem {
   estimateH: number | null
   /** 実績(h)（PM の時間） */
   actualH: number | null
+  /** 人なら(h)（AI の作業時間 × 24。見積もりと比べる値、#85）。プランニング・振り返りで使う */
+  humanH?: number | null
+  /** AI の作業時間(h) */
+  aiH?: number | null
   /** 入っているスプリントの title。入っていなければ null */
   iteration: string | null
 }
@@ -71,7 +75,7 @@ export function countByStatus(items: BoardItem[]): Record<string, number> {
   return counts
 }
 
-/** 見積もり・実績の合計（null は 0 として足す） */
-export function sumHours(items: BoardItem[], key: 'estimateH' | 'actualH'): number {
-  return items.reduce((sum, item) => sum + (item[key] ?? 0), 0)
+/** 見積もり・実績などの合計（null は 0 として足す）。小数の誤差（20.959999…）が出ないよう、小数 2桁に丸める */
+export function sumHours(items: BoardItem[], key: 'estimateH' | 'actualH' | 'humanH' | 'aiH'): number {
+  return Math.round(items.reduce((sum, item) => sum + (item[key] ?? 0), 0) * 100) / 100
 }

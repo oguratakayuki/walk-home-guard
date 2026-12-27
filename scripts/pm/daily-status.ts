@@ -15,111 +15,12 @@
  *
  * 読むだけで、ボードや Issue は変えない。
  */
-import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { repoRoot } from '../lib/repoRoot.ts'
 import { describeTask, type LlmTaskStatus } from '../llm/llmTask.ts'
-import {
-  type BoardItem,
-  type Comment,
-  countByStatus,
-  currentIteration,
-  daysLeft,
-  type Iteration,
-  lastDailyAt,
-  sumHours,
-} from './daily.ts'
-
-const OWNER = 'oguratakayuki'
-const REPO = `${OWNER}/walk-home-guard`
-const PROJECT_ID = 'PVT_kwHOAD6kAM4BwLET'
-
-function run(command: string, args: string[]): string {
-  return execFileSync(command, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
-}
-
-function ghJson<T>(...args: string[]): T {
-  return JSON.parse(run('gh', args)) as T
-}
-
-/** 端末の時計での今日（'YYYY-MM-DD'）。toISOString は UTC なので使わない */
-function localToday(): string {
-  const d = new Date()
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
-
-// ---- ボード ----
-
-interface FieldValue {
-  name?: string
-  number?: number
-  title?: string
-  field?: { name: string }
-}
-
-interface ProjectData {
-  data: {
-    node: {
-      field: { configuration: { iterations: Iteration[] } }
-      items: { nodes: { content: { number?: number; title?: string; state?: string } | null; fieldValues: { nodes: FieldValue[] } }[] }
-    }
-  }
-}
-
-/** gh project item-list の JSON は、日本語の項目名が壊れることがあるので、GraphQL で直接読む */
-function readBoard(): { iterations: Iteration[]; items: BoardItem[] } {
-  const query = `query {
-    node(id: "${PROJECT_ID}") { ... on ProjectV2 {
-      field(name: "Iteration") { ... on ProjectV2IterationField { configuration { iterations { id title startDate duration } } } }
-      items(first: 100) { nodes {
-        content { ... on Issue { number title state } }
-        fieldValues(first: 20) { nodes {
-          ... on ProjectV2ItemFieldSingleSelectValue { name field { ... on ProjectV2FieldCommon { name } } }
-          ... on ProjectV2ItemFieldNumberValue { number field { ... on ProjectV2FieldCommon { name } } }
-          ... on ProjectV2ItemFieldIterationValue { title field { ... on ProjectV2FieldCommon { name } } }
-        } }
-      } }
-    } }
-  }`
-  const result = ghJson<ProjectData>('api', 'graphql', '-f', `query=${query}`)
-  const node = result.data.node
-  const items = node.items.nodes.flatMap((n): BoardItem[] => {
-    if (n.content?.number === undefined) return [] // 下書き・PR は数えない
-    const value = (name: string) => n.fieldValues.nodes.find((v) => v.field?.name === name)
-    return [
-      {
-        number: n.content.number,
-        title: n.content.title ?? '',
-        open: n.content.state === 'OPEN',
-        status: value('Status')?.name ?? null,
-        estimateH: value('見積もり(h)')?.number ?? null,
-        actualH: value('実績(h)')?.number ?? null,
-        iteration: value('Iteration')?.title ?? null,
-      },
-    ]
-  })
-  return { iterations: node.field.configuration.iterations, items }
-}
-
-// ---- Issue・PR ----
-
-interface IssueSummary {
-  number: number
-  title: string
-  url: string
-}
-
-function issuesWithLabel(label: string): IssueSummary[] {
-  return ghJson<IssueSummary[]>('issue', 'list', '--repo', REPO, '--state', 'open', '--label', label, '--json', 'number,title,url')
-}
-
-function sprintIssue(sprintTitle: string): (IssueSummary & { comments: Comment[] }) | null {
-  const found = issuesWithLabel('type: sprint').find((issue) => issue.title.startsWith(`${sprintTitle}（`))
-  if (!found) return null
-  const { comments } = ghJson<{ comments: Comment[] }>('issue', 'view', String(found.number), '--repo', REPO, '--json', 'comments')
-  return { ...found, comments }
-}
+import { ghJson, issuesWithLabel, localToday, readBoard, REPO, run, sprintIssue } from './board.ts'
+import { countByStatus, currentIteration, daysLeft, lastDailyAt, sumHours } from './daily.ts'
 
 interface PullRequest {
   number: number
@@ -202,7 +103,7 @@ async function main(): Promise<void> {
       ...backlog.map((item) => `- #${item.number} [${item.status ?? '（なし）'}] ${item.title}`),
       '',
     )
-    const issue = sprintIssue(sprint.title)
+    const issue = sprintIssue(sprint.title, 'open')
     if (issue) {
       since = lastDailyAt(issue.comments)
       lines.push(`スプリントの Issue：#${issue.number} ${issue.url}`, `前回のデイリー：${since ?? 'まだない'}`, '')

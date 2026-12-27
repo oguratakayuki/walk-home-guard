@@ -65,7 +65,7 @@ flowchart LR
 
 1. **Backlog → Ready**：開発が Size と見積もり(h) の案を出し、PM が承認したら Ready にする。
 2. **スプリント計画**（月曜）：Ready から今週やるものを選んで Iteration に入れる。選んだ理由と、今週の目標を振り返りのファイルの冒頭に書く。
-3. **In Progress → In Review**：ブランチで作業し、PR（`Closes #n`）を出す。本文の見出しと書き方は [pr-writing.md](pr-writing.md)（#137）。PR には「人なら(h)」と見積もりとの差の理由、見つかった課題を書く。
+3. **In Progress → In Review**：ブランチで作業し、PR（`Closes #n`）を出す。本文の見出しと書き方は [writing.md](writing.md)（#137・#142）。PR には「人なら(h)」と見積もりとの差の理由、見つかった課題を書く。
 4. **In Review → Done**：PM が確認して OK を出したら、手元で fast-forward でマージする。PM が使った時間を 実績(h) に入れる。
 
 ## 完了の定義（Definition of Done）
@@ -77,20 +77,8 @@ flowchart LR
 
 ## 振り返り（金曜〜日曜）
 
-Sprint 2 からは、「Sprint n レビューと振り返り」の Issue（ラベル `type: event`）に書きます（[scrum.md](scrum.md) の「イベントの Issue」）。Sprint 1 までは `docs/pm/retro/YYYY-Www.md`（例：`2026-W52.md`）に書きました。形は次のとおりです。
-
-```markdown
-# Sprint n（YYYY-MM-DD〜）
-
-## 目標
-## 結果（終わった Issue・終わらなかった Issue）
-## 予実（見積もりの合計 / 人なら の合計 / PM の実績の合計、差が大きかった Issue と理由）
-## KPT
-- Keep：
-- Problem：
-- Try：
-## リスクの状況
-```
+Sprint 2 からは、`/retro` で「Sprint n レビューと振り返り」の Issue（ラベル `type: event`）に書きます。次のスプリントの計画は `/planning` です（[scrum.md](scrum.md) の「イベント」）。
+本文の見出しは [writing.md](writing.md) にあります。Sprint 1 までは `docs/pm/retro/YYYY-Www.md`（例：`2026-W52.md`）に書きました。
 
 ## 判断の記録の置き場所
 
