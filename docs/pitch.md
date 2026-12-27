@@ -73,6 +73,5 @@
 - 次：
   - 地下鉄での判定（GPS が届かない場所）
   - いつものルートからのずれと、危険エリアのオープンデータを、警戒に加える（[#60](https://github.com/oguratakayuki/walk-home-guard/issues/60)・[#111](https://github.com/oguratakayuki/walk-home-guard/issues/111)・[#112](https://github.com/oguratakayuki/walk-home-guard/issues/112)）
-  - 見守りの画面（[#15](https://github.com/oguratakayuki/walk-home-guard/issues/15)）
 
 [^adr]: ADR（Architecture Decision Record）：設計で何を選び、なぜそうしたかを、1件ずつ残す文書。

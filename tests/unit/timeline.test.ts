@@ -44,6 +44,7 @@ function tick(t: number, { level = 0, d2 = 5, gated = false, inVehicle = false, 
     anomaly: {
       t,
       calibrating,
+      calibrationLeftSec: calibrating ? 1 : 0,
       d2: calibrating ? 0 : d2,
       pValue: 1,
       threshold: 10,

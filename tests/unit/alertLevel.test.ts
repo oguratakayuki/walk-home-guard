@@ -32,6 +32,7 @@ function score(t: number, ratio: number, audio = false, motion = false): Anomaly
   return {
     t,
     calibrating: false,
+    calibrationLeftSec: 0,
     d2: ratio * T,
     pValue: 1,
     threshold: T,

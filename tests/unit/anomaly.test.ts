@@ -205,6 +205,20 @@ describe('AnomalyScorer：覚えるかどうかを呼ぶ側が決める（#56）
     assert.equal(learned.findIndex((r) => !r.calibrating), 120)
   })
 
+  it('キャリブレーションの残り秒数は、覚えた分だけ減り、覚えない間は減らない（#15）', () => {
+    // 見守り画面に「残り約 n秒」と出す値。立ち止まっている間（learn が false）に減ると、残りの表示がうそになる。
+    // 担保すること：60秒（120件）から 0.5秒ずつ減り、覚えない間は止まり、終わったら 0
+    const sample = createSampler(10)
+    const scorer = new AnomalyScorer(4, { varianceFloor: FLOOR })
+    assert.equal(scorer.push(0, sample()).calibrationLeftSec, 59.5)
+    assert.equal(scorer.push(0.5, sample(), false).calibrationLeftSec, 59.5)
+    const rest = Array.from({ length: 120 }, (_, i) => scorer.push(1 + i * 0.5, sample()))
+    assert.equal(rest.at(-2)?.calibrationLeftSec, 0)
+    assert.equal(rest.at(-2)?.calibrating, true)
+    assert.equal(rest.at(-1)?.calibrationLeftSec, 0)
+    assert.equal(rest.at(-1)?.calibrating, false)
+  })
+
   it('キャリブレーションのあと、learn が false なら普段どおりの値でも更新しない', () => {
     const sample = createSampler(9)
     const scorer = new AnomalyScorer(4, { varianceFloor: FLOOR })

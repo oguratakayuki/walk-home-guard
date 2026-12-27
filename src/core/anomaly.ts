@@ -80,6 +80,11 @@ export interface AnomalyResult {
   t: number
   /** キャリブレーション中か。中なら d² は 0、上側確率は 1 */
   calibrating: boolean
+  /**
+   * キャリブレーションの残り（秒）。終わっていれば 0。覚えるのは learn が true の間（パイプラインでは歩いている間）だけなので、
+   * 立ち止まっている間は減らない。見守り画面（#15）に「残り約 n秒」と出す
+   */
+  calibrationLeftSec: number
   /** マハラノビス距離の2乗 */
   d2: number
   /** 普段の状態なら、これ以上の d² が出る確率（χ² 分布の上側確率）。小さいほど珍しい */
@@ -103,6 +108,8 @@ export class AnomalyScorer {
   private readonly dimension: number
   /** キャリブレーションで覚える件数 */
   private readonly calibrationCount: number
+  /** push を呼ぶ間隔（秒）。キャリブレーションの残りを秒にするのに使う */
+  private readonly tickSec: number
   private readonly upperOnly: boolean[]
   private readonly shrinkage: number
   private readonly varianceFloor: number[]
@@ -119,7 +126,8 @@ export class AnomalyScorer {
   constructor(dimension: number, options: AnomalyOptions) {
     if (options.varianceFloor.length !== dimension) throw new Error(`分散の下限の数（${options.varianceFloor.length}）が特徴量の数（${dimension}）と違う`)
     this.dimension = dimension
-    this.calibrationCount = Math.round((options.calibrationSec ?? 60) / (options.tickSec ?? 0.5))
+    this.tickSec = options.tickSec ?? 0.5
+    this.calibrationCount = Math.round((options.calibrationSec ?? 60) / this.tickSec)
     this.upperOnly = options.upperOnly ? Array.from(options.upperOnly) : new Array(dimension).fill(false)
     if (this.upperOnly.length !== dimension) throw new Error(`upperOnly の数（${this.upperOnly.length}）が特徴量の数（${dimension}）と違う`)
     this.shrinkage = options.shrinkage ?? 0.05
@@ -146,6 +154,7 @@ export class AnomalyScorer {
       return {
         t,
         calibrating: true,
+        calibrationLeftSec: (this.calibrationCount - this.learnedCount) * this.tickSec,
         d2: 0,
         pValue: 1,
         threshold: this.threshold,
@@ -174,6 +183,7 @@ export class AnomalyScorer {
     return {
       t,
       calibrating: false,
+      calibrationLeftSec: 0,
       d2,
       pValue: chiSquareSurvival(d2, this.dimension),
       threshold: this.threshold,

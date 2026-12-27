@@ -275,3 +275,74 @@ button:disabled {
 .checks tr.bad td {
   color: #ff9b9b;
 }
+
+/* 見守り画面（#15）。夜道で片手で使うので、字とボタンを大きくし、親指が届く下のほうに解除を置く */
+.guard {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.guard-status {
+  border: 2px solid #34495f;
+  border-radius: 12px;
+  padding: 20px 16px;
+  text-align: center;
+}
+
+.guard-title {
+  margin: 0;
+  font-size: 2rem;
+  font-weight: bold;
+}
+
+.guard-detail {
+  margin: 8px 0 0;
+  color: #c4d1de;
+}
+
+/* レベルごとの色。Lv.0 は落ち着いた色、Lv.2 は遠目にも分かる赤 */
+.guard-status.calibrating {
+  border-color: #5ec8f2;
+}
+
+.guard-status.lv0 {
+  border-color: #4caf83;
+}
+
+.guard-status.lv1 {
+  border-color: #ffb454;
+  background: #3a2c14;
+}
+
+.guard-status.lv2 {
+  border-color: #ff6b6b;
+  background: #4a1c1c;
+}
+
+.guard-notice {
+  margin: 0;
+  color: #ffb454;
+}
+
+.guard-start,
+.guard-dismiss {
+  min-height: 72px;
+  font-size: 1.3rem;
+  font-weight: bold;
+}
+
+.guard-start {
+  background: #2d4a6b;
+  border-color: #5ec8f2;
+}
+
+.guard-dismiss {
+  margin-top: 24px;
+  background: #24364c;
+  border-color: #9fb0c3;
+}
+
+.guard-stop {
+  min-height: 48px;
+}
