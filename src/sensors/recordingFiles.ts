@@ -9,7 +9,7 @@
  * | 音（どちらか） | WAV（RIFF）。16bit 整数か 32bit 浮動小数点。2ch 以上は平均してモノラルにする |
  * | 音の特徴量（どちらか） | CSV。見出し `t,rmsDb,centroidHz,highRatio,fluxDb,snrDb`。記録モードは、ふつうは生の音を残さず、これを残す |
  * | 動き | CSV。見出し `t,ax,ay,az,gx,gy,gz`（列の順は自由）。t は秒、加速度は重力込みの m/s²、ジャイロは度/秒 |
- * | 速さ（任意） | CSV。見出し `t,speedMps`、任意で `accuracyM`・`moveM`・`moveSec`（前の位置からの距離と秒数。#118）。-1 は分からない。速さも距離もない位置は残さない |
+ * | 速さ（任意） | CSV。見出し `t,speedMps`、任意で `accuracyM`・`moveM`・`moveSec`（前の位置からの距離と秒数。#118）・`fromEntryM`・`fromEntrySec`（地下に入った点からの距離と秒数。#130）。-1 は分からない。速さも距離もない位置は残さない |
  * | スマホの操作（任意） | CSV。見出し `t,action`。action は touch・visible・hidden（#103） |
  * | ラベル（任意） | CSV。見出し `name,startSec,endSec`（正解の区間・記録中に付けた印。recordingLabels.ts） |
  *
@@ -212,7 +212,7 @@ export function formatLabelsCsv(labels: readonly Label[]): string {
 const SPEED_COLUMNS = ['t', 'speedMps'] as const
 
 /**
- * 速さの CSV を読む。見出し `t,speedMps`、任意で `accuracyM`・`moveM`・`moveSec`。
+ * 速さの CSV を読む。見出し `t,speedMps`、任意で `accuracyM`・`moveM`・`moveSec`・`fromEntryM`・`fromEntrySec`。
  * -1 は「分からない」：速さが -1 なら null、距離が -1 なら距離と秒数を省く（精度の -1 は、そのまま残す）
  */
 export function parseSpeedCsv(text: string): SpeedSample[] {
@@ -223,12 +223,18 @@ export function parseSpeedCsv(text: string): SpeedSample[] {
   const accuracy = optional('accuracyM')
   const moveM = optional('moveM')
   const moveSec = optional('moveSec')
+  const fromEntryM = optional('fromEntryM')
+  const fromEntrySec = optional('fromEntrySec')
   return rows.map(({ values: [t, speedMps] }, i) => {
     const sample: SpeedSample = { t, speedMps: speedMps < 0 ? null : speedMps }
     if (accuracy) sample.accuracyM = accuracy[i]
     if (moveM && moveSec && moveM[i] >= 0) {
       sample.moveM = moveM[i]
       sample.moveSec = moveSec[i]
+    }
+    if (fromEntryM && fromEntrySec && fromEntryM[i] >= 0) {
+      sample.fromEntryM = fromEntryM[i]
+      sample.fromEntrySec = fromEntrySec[i]
     }
     return sample
   })
@@ -242,10 +248,13 @@ export function formatSpeedCsv(speed: readonly SpeedSample[]): string {
   const kept = speed.filter((s) => s.speedMps !== null || s.moveM !== undefined)
   const withAccuracy = kept.some((s) => s.accuracyM !== undefined)
   const withMove = kept.some((s) => s.moveM !== undefined)
+  const withEntry = kept.some((s) => s.fromEntryM !== undefined)
   // 条件つきの列は、空の配列を `...` で広げると何も足さない形で書く（Ruby の [*(cond ? [x] : [])]）
-  const header = ['t', 'speedMps', ...(withAccuracy ? ['accuracyM'] : []), ...(withMove ? ['moveM', 'moveSec'] : [])]
+  const header = ['t', 'speedMps', ...(withAccuracy ? ['accuracyM'] : []), ...(withMove ? ['moveM', 'moveSec'] : []), ...(withEntry ? ['fromEntryM', 'fromEntrySec'] : [])]
   const lines = kept.map((s) =>
-    [s.t, s.speedMps ?? -1, ...(withAccuracy ? [s.accuracyM ?? -1] : []), ...(withMove ? [s.moveM ?? -1, s.moveSec ?? -1] : [])].join(','),
+    [s.t, s.speedMps ?? -1, ...(withAccuracy ? [s.accuracyM ?? -1] : []), ...(withMove ? [s.moveM ?? -1, s.moveSec ?? -1] : []),
+      ...(withEntry ? [s.fromEntryM ?? -1, s.fromEntrySec ?? -1] : []),
+    ].join(','),
   )
   return [header.join(','), ...lines].join('\n') + '\n'
 }

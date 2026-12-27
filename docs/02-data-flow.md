@@ -133,7 +133,7 @@ flowchart TD
 | 音（どちらか） | WAV[^wav]。16bit 整数か 32bit 浮動小数点。2ch 以上は平均してモノラルにする | `audio.wav` |
 | 音の特徴量（どちらか） | CSV[^csv]。見出し `t,rmsDb,centroidHz,highRatio,fluxDb,snrDb`。記録モードは、ふつうは生の音を残さず、これを残す | `audio-features.csv` |
 | 動き | CSV。見出し `t,ax,ay,az,gx,gy,gz`（列の順は自由）。t は秒、加速度は重力込みの m/s²、ジャイロは度/秒 | `motion.csv` |
-| 速さ（任意） | CSV。見出し `t,speedMps`、任意で `accuracyM`（位置の精度）・`moveM`・`moveSec`（前の位置からの距離と秒数。#118）。-1 は分からない。速さも距離もない位置は書かない。緯度経度は持たない | `speed.csv` |
+| 速さ（任意） | CSV。見出し `t,speedMps`、任意で `accuracyM`（位置の精度）・`moveM`・`moveSec`（前の位置からの距離と秒数。#118）・`fromEntryM`・`fromEntrySec`（地下に入った点からのまっすぐの距離と秒数。地上では -1。#130）。-1 は分からない。速さも距離もない位置は書かない。緯度経度は持たない（距離を出すために端末のメモリに置くのは、直前の位置・直前の良い位置・入った点の 3点だけ。`src/sensors/relativeMoves.ts`） | `speed.csv` |
 | スマホの操作（任意） | CSV。見出し `t,action`。action は `touch`・`visible`・`hidden`（#103）。#103 より前の記録にはない（操作していないとみなす） | `handling.csv` |
 | ラベル（任意） | CSV。見出し `name,startSec,endSec`。記録中のボタンの区間は `transport:bus`、印は `event:signal_stop` のような名前 | `labels.csv` |
 

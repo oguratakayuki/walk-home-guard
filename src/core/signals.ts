@@ -48,4 +48,10 @@ export interface SpeedSample {
    */
   moveM?: number
   moveSec?: number
+  /**
+   * 地下に入った点（精度が粗くなる直前の良い位置）からの、まっすぐの距離（m）と秒数（#130）。地上では省く。
+   * 入った点の緯度経度は残さない。判定にはまだ使わない（#112 で確かめる）
+   */
+  fromEntryM?: number
+  fromEntrySec?: number
 }

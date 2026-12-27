@@ -276,6 +276,19 @@ describe('記録モードのファイル（#21）：速さ・音の特徴量', (
     assert.deepEqual(parseSpeedCsv(csv), speed.slice(0, 3))
   })
 
+  it('速さの CSV（#130）：地下に入った点からの距離と秒数も往復で戻る。地上の行は -1 で、読むと省かれる', () => {
+    const speed = [
+      { t: 1, speedMps: 1.2, accuracyM: 8, moveM: 1.2, moveSec: 1 }, // 地上：入った点からの距離はない
+      { t: 6, speedMps: 0, accuracyM: 100, moveM: 3, moveSec: 5, fromEntryM: 3, fromEntrySec: 5 },
+      { t: 11, speedMps: 0, accuracyM: 100, moveM: 1800, moveSec: 5, fromEntryM: 1802, fromEntrySec: 10 },
+    ]
+    const csv = formatSpeedCsv(speed)
+    assert.match(csv, /^t,speedMps,accuracyM,moveM,moveSec,fromEntryM,fromEntrySec\n1,1\.2,8,1\.2,1,-1,-1\n/)
+    // 入った点の緯度経度も残らない
+    assert.doesNotMatch(csv, /lat|lon/i)
+    assert.deepEqual(parseSpeedCsv(csv), speed)
+  })
+
   it('スマホの操作の CSV（#103）：往復で戻る。知らない action は、行番号つきで止まる', () => {
     const handling = [
       { t: 0.2, action: 'visible' },
