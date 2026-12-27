@@ -7,6 +7,7 @@
  *   停車中のバスの振動が歩行のリズムに見えても、渋滞で歩く速さで進んでも、降りたとみなさない（実機 2026-12-23、#90）
  * - 移動手段の判定に、もみ合いを使わない（ADR-006。スマホの操作がもみ合いに見えても、降りた判定に響かない）
  * - 速さで乗り物に入ったあとに速さが途切れたら（トンネル・地下）、10分は動きでは出ない。動きだけで入ったときは保たない（#90）
+ * - 精度の悪い（50m 以上の）速さ 0 は「分からない」として扱う（地下。#129）。精度のよい 0・精度の分からない 0 は今までどおり
  * - 見守りを始めた直後は「分からない」
  *
  * 単体テスト：今の動き（motionActivity.ts の結果）を手で並べて渡す。動きの見分け方（リズムの取りこぼしの保持など）
@@ -300,5 +301,60 @@ describe('TransportTracker：速さが途切れたとき（トンネル・地下
     ])
     assert.ok(inVehicle(states.find((s) => s.t === 54)!))
     assert.equal(states.find((s) => s.t === 54.5)!.mode, 'foot') // 50秒から歩いて 5秒
+  })
+})
+
+describe('TransportTracker：精度の悪い速さ 0（地下。#129）', () => {
+  /** [秒数, 動き, 速さ(km/h), 精度(m)] を流す。速さは 1秒ごと */
+  function runWithAccuracy(tracker: TransportTracker, plan: [number, Activity, number, number | undefined][]) {
+    const states: TransportState[] = []
+    let t = 0
+    for (const [sec, activity, kmh, accuracyM] of plan) {
+      for (let i = 0; i < sec * 2; i++, t += 0.5) {
+        if (Number.isInteger(t)) tracker.pushSpeed({ t, speedMps: kmh / 3.6, accuracyM })
+        states.push(tracker.push(t, activity))
+      }
+    }
+    return states
+  }
+
+  it('精度 100m の 0 は「分からない」。速さが古くなったあとは、動きで決める（乗り物らしい揺れで乗り物になる）', () => {
+    // 地下鉄の中：速さは 0・精度 100m で届き続ける（12/25・12/26 の記録）。0 を信じると、ずっと「止まっている（徒歩）」
+    const states = runWithAccuracy(new TransportTracker(), [
+      [30, 'walk', 4, 5],
+      [60, 'vehicle', 0, 100],
+    ])
+    const underground = states.filter((s) => s.t >= 41)
+    assert.ok(underground.every((s) => s.by === 'motion' && s.speedMps === null)) // 最後の確かな速さ（29秒）から 10秒で古くなる
+    assert.ok(inVehicle(states.at(-1)!))
+  })
+
+  it('精度 10m の 0 は、今までどおり「止まっている」。乗り物らしい揺れでも、乗り物にならない（バス待ち）', () => {
+    const states = runWithAccuracy(new TransportTracker(), [
+      [30, 'walk', 4, 5],
+      [60, 'vehicle', 0, 10],
+    ])
+    assert.ok(states.filter((s) => s.t >= 30).every((s) => s.by === 'speed' && s.mode === 'foot'))
+  })
+
+  it('精度の分からない 0 は、今までどおり 0 として使う（精度を残す前の記録・合成データ）', () => {
+    const states = runWithAccuracy(new TransportTracker(), [
+      [30, 'walk', 4, undefined],
+      [60, 'vehicle', 0, undefined],
+    ])
+    assert.ok(states.filter((s) => s.t >= 30).every((s) => s.by === 'speed' && s.mode === 'foot'))
+  })
+
+  it('境目の 50m はオプションで変えられる。既定では 50m ちょうどから「分からない」', () => {
+    const at = (accuracyM: number, options = {}) =>
+      runWithAccuracy(new TransportTracker(options), [[30, 'walk', 0, accuracyM]]).at(-1)!.by
+    assert.equal(at(49), 'speed')
+    assert.equal(at(50), 'motion')
+    assert.equal(at(50, { unreliableZeroAccuracyM: 80 }), 'speed')
+  })
+
+  it('精度が悪くても、0 でない速さはそのまま使う（地上の悪い精度で動いている）', () => {
+    const states = runWithAccuracy(new TransportTracker(), [[30, 'walk', 4, 100]])
+    assert.equal(states.at(-1)!.by, 'speed')
   })
 })

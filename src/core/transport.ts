@@ -67,6 +67,12 @@ export interface TransportOptions {
   speedStaleSec?: number
   /** 速さで乗り物に入ったあと、速さが分からなくなってから、乗り物のまま保つ時間（秒）。既定 600（10分） */
   holdWithoutSpeedSec?: number
+  /**
+   * 速さが 0 で、精度がこれ以上（m）の位置は、速さを「分からない」として扱う。既定 50（#129、ADR-003 の追記）。
+   * 地下では、速さが届かないのではなく 0 で届き（精度はちょうど 100m が多い）、電車の中が「止まっている」になるため。
+   * 精度の分からない 0 は、今までどおり 0 として使う
+   */
+  unreliableZeroAccuracyM?: number
 }
 
 export interface TransportState {
@@ -115,6 +121,7 @@ export class TransportTracker {
   private readonly exitSlowSec: number
   private readonly speedStaleSec: number
   private readonly holdWithoutSpeedSec: number
+  private readonly unreliableZeroAccuracyM: number
   /** 乗り物の中とみなしているか */
   private inVehicle = false
   /** 今の乗り物に、速さで入ったか（動きだけで入ったなら false）。速さが途切れたときに保つかを決める */
@@ -151,6 +158,7 @@ export class TransportTracker {
     this.exitSlowSec = options.exitSlowSec ?? 120
     this.speedStaleSec = options.speedStaleSec ?? 10
     this.holdWithoutSpeedSec = options.holdWithoutSpeedSec ?? 600
+    this.unreliableZeroAccuracyM = options.unreliableZeroAccuracyM ?? 50
     this.recent = new TimeWindow(this.vehicleWindowSec)
   }
 
@@ -158,6 +166,8 @@ export class TransportTracker {
   pushSpeed(s: SpeedSample): void {
     // 速さの付いていない位置は、「分からない」のままにする（前の値を消さず、古くなるのを待つ）
     if (s.speedMps === null) return
+    // 精度の悪い 0 も、速さの付いていない位置と同じに扱う（地下。#129）。地上の記録 4本の速さ 0（約 6,000件）は、精度が最大 37m
+    if (s.speedMps === 0 && s.accuracyM !== undefined && s.accuracyM >= this.unreliableZeroAccuracyM) return
     this.lastSpeed = { t: s.t, mps: s.speedMps }
     // ??= は「null なら入れる」。Ruby の ||= と同じ（ただし false・0 は null ではないので入れない）
     if (s.speedMps >= this.vehicleSpeedMps) this.fastSince ??= s.t
