@@ -2,7 +2,7 @@
  * 記録モードでの記録のため方（src/sensors/recorder.ts）のテスト。
  *
  * [このファイルが担保すること]（Issue #21）
- * - 動き・速さ（と精度）・音の特徴量・ラベルを、届いた順にためて Recording にできる
+ * - 動き・速さ（と精度）・操作・接近センサー（#37）・音の特徴量・ラベルを、届いた順にためて Recording にできる
  * - 速さの付いていない位置は残さない（判定で使わないため）。ただし前の位置からの距離があれば残す（#118）
  * - 生の音は、スイッチがオフなら残さない（他人の声を残さない）。オンでも上限の長さで止まり、特徴量は残り続ける
  * - 記録の途中で、増えた分だけを取り出せる（drain）。取り出した分をつなげる（assembleRecording）と、
@@ -30,6 +30,7 @@ describe('Recorder：ためて Recording にする', () => {
     recorder.onEvent({ kind: 'speed', t: 1, speedMps: 1.3, accuracyM: 6 })
     recorder.onEvent({ kind: 'speed', t: 2, speedMps: null })
     recorder.onEvent({ kind: 'handling', t: 2.2, action: 'touch' })
+    recorder.onEvent({ kind: 'proximity', t: 2.3, device: 'switchbot-presence', state: 'present', sinceChangeSec: 0, rssi: -40 })
     recorder.onTick(tick(0.5))
     recorder.onEvent(motionEvent(2.5))
 
@@ -38,6 +39,8 @@ describe('Recorder：ためて Recording にする', () => {
     assert.equal(recording.motion.length, 2)
     assert.deepEqual(recording.speed, [{ t: 1, speedMps: 1.3, accuracyM: 6 }])
     assert.deepEqual(recording.handling, [{ t: 2.2, action: 'touch' }]) // スマホの操作（#103）
+    // 接近センサー（#37）。kind は外して残す
+    assert.deepEqual(recording.proximity, [{ t: 2.3, device: 'switchbot-presence', state: 'present', sinceChangeSec: 0, rssi: -40 }])
     assert.equal(recording.audioFeatures?.length, 1)
     assert.deepEqual(recording.labels, [{ name: 'transport:foot', startSec: 0, endSec: 2.5 }])
   })

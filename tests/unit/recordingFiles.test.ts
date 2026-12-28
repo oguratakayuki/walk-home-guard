@@ -10,6 +10,7 @@
  * - 加速度の単位が違う（g 単位）・サンプリング周波数が壊れているファイルは止まる（黙って評価を狂わせない）
  * - 記録モード（#21）のファイル：速さ（精度つき・なし、前の位置からの距離と秒数つき。#118）と音の特徴量の CSV が往復で戻る。生の音がなく、特徴量だけでも読める。
  *   どちらもなければ止まる。ファイル名（先頭に日時が付いていてもよい）で、どのファイルかを見分けられる
+ * - 接近センサーの CSV（#37）：往復で戻る。分からない値（-1）は「なし」に戻る。知らせが1つもなければファイルを作らない
  *
  * 単体テスト：手で組み立てたバイト列・文字列で、形式の扱いを確かめる。
  * 読み込んだ録音を流して、合成データと同じ判定になるかは、結合テスト tests/integration/replay.test.ts で確かめる。
@@ -24,11 +25,13 @@ import {
   formatMotionCsv,
   formatSpeedCsv,
   formatHandlingCsv,
+  formatProximityCsv,
   loadRecording,
   namedRecordingFiles,
   parseAudioFeaturesCsv,
   parseSpeedCsv,
   parseHandlingCsv,
+  parseProximityCsv,
   recordingFileKind,
   parseLabelsCsv,
   parseMotionCsv,
@@ -304,6 +307,25 @@ describe('記録モードのファイル（#21）：速さ・音の特徴量', (
     assert.equal(files.handlingCsv, undefined)
     assert.equal(loadRecording(files).handling, undefined)
     assert.equal(recordingFileKind('2026-12-24_1047_handling.csv'), 'handlingCsv')
+  })
+
+  it('接近センサーの CSV（#37）：往復で戻る。分からない値は -1 で書き、読むと undefined に戻る。知らない state は止まる', () => {
+    const proximity = [
+      { t: 1.5, device: 'switchbot-presence', state: 'absent', sinceChangeSec: 1229, rssi: -32 },
+      { t: 4, device: 'switchbot-presence', state: 'present', sinceChangeSec: 0, rssi: -40 },
+      { t: 9, device: 'm5-thermal', state: 'present' }, // 秒数も電波の強さも知らせない機種（将来）
+    ] as const
+    const csv = formatProximityCsv(proximity)
+    assert.match(csv, /^t,device,state,sinceChangeSec,rssi\n1\.5,switchbot-presence,absent,1229,-32\n/)
+    assert.deepEqual(parseProximityCsv(csv), [proximity[0], proximity[1], { ...proximity[2], sinceChangeSec: undefined, rssi: undefined }])
+    assert.throws(() => parseProximityCsv('t,device,state,sinceChangeSec,rssi\n1,x,near,-1,-1\n'), /2行目：state が near/)
+  })
+
+  it('接近センサーを使わなかった記録では、CSV を作らない。CSV がない記録も読める', () => {
+    const files = saveRecording({ durationSec: 1, sampleRate: 8000, audio: new Float32Array(8000), motion, labels: [], proximity: [] })
+    assert.equal(files.proximityCsv, undefined)
+    assert.equal(loadRecording(files).proximity, undefined)
+    assert.equal(recordingFileKind('2026-12-28_1547_proximity.csv'), 'proximityCsv')
   })
 
   it('音の特徴量の CSV：往復で戻る', () => {

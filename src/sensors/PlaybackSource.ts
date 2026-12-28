@@ -67,6 +67,7 @@ export class PlaybackSource implements SensorSource {
     const { sampleRate, motion, durationSec } = this.recording
     const speed = this.recording.speed ?? []
     const handling = this.recording.handling ?? []
+    const proximity = this.recording.proximity ?? []
     const features = this.recording.audioFeatures ?? []
     // 特徴量があれば、生の音は流さない（特徴量だけの記録では、生の音は空）
     const audio = features.length > 0 ? new Float32Array(0) : this.recording.audio
@@ -75,6 +76,7 @@ export class PlaybackSource implements SensorSource {
     let motionIndex = 0
     let speedIndex = 0
     let handlingIndex = 0
+    let proximityIndex = 0
     let nextHeartbeat = 0
 
     while (true) {
@@ -83,11 +85,12 @@ export class PlaybackSource implements SensorSource {
       const motionT = motionIndex < motion.length ? motion[motionIndex].t : Infinity
       const speedT = speedIndex < speed.length ? speed[speedIndex].t : Infinity
       const handlingT = handlingIndex < handling.length ? handling[handlingIndex].t : Infinity
+      const proximityT = proximityIndex < proximity.length ? proximity[proximityIndex].t : Infinity
       const heartbeatT = nextHeartbeat <= durationSec ? nextHeartbeat : Infinity
-      const t = Math.min(audioT, featuresT, motionT, speedT, handlingT, heartbeatT)
+      const t = Math.min(audioT, featuresT, motionT, speedT, handlingT, proximityT, heartbeatT)
       if (t === Infinity) return
 
-      // 同じ時刻なら、ハートビート → 音 → 動き → 速さ → 操作 の順に流す
+      // 同じ時刻なら、ハートビート → 音 → 動き → 速さ → 操作 → 接近センサー の順に流す
       if (t === heartbeatT) {
         yield { kind: 'heartbeat', t }
         nextHeartbeat += this.heartbeatIntervalSec
@@ -103,9 +106,12 @@ export class PlaybackSource implements SensorSource {
       } else if (t === speedT) {
         yield { kind: 'speed', ...speed[speedIndex] }
         speedIndex += 1
-      } else {
+      } else if (t === handlingT) {
         yield { kind: 'handling', ...handling[handlingIndex] }
         handlingIndex += 1
+      } else {
+        yield { kind: 'proximity', ...proximity[proximityIndex] }
+        proximityIndex += 1
       }
     }
   }

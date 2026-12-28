@@ -6,6 +6,7 @@
  * | 加速度・ジャイロ | 入力のイベント（motion） | motion.csv |
  * | 移動の速さ・位置の精度・前の位置と地下に入った点からの距離と秒数 | 入力のイベント（speed）。緯度経度は持たない（ADR-003 の ①。距離は #118・#130。位置の履歴は #57） | speed.csv |
  * | スマホの操作（タッチ・前に出た・裏に回った） | 入力のイベント（handling。#103）。どこを押したかは持たない | handling.csv |
+ * | 接近センサー（後ろの人を検知しているか） | 入力のイベント（proximity。#37）。機器の番号（MAC アドレス）は持たない。届かない間は行がない | proximity.csv |
  * | 音の特徴量（0.5秒ごと） | 判定の結果（PipelineTick の audio）。音の時計にそろえ済みの値 | audio-features.csv |
  * | 生の音（スイッチがオンのときだけ・上限つき） | 入力のイベント（audio）。共通の時計にそろえてからためる | audio.wav |
  * | ラベル（区間と印） | 記録中のボタン（recordingLabels.ts） | labels.csv |
@@ -18,6 +19,7 @@
 import type { AudioFeatures } from '../core/audioFeatures.ts'
 import type { HandlingSample } from '../core/handling.ts'
 import type { PipelineTick } from '../core/pipeline.ts'
+import type { ProximitySample } from '../core/proximity.ts'
 import type { MotionSample, SpeedSample } from '../core/signals.ts'
 import { AudioAligner } from './audioAlign.ts'
 import { LabelTimeline } from './recordingLabels.ts'
@@ -41,6 +43,7 @@ export class Recorder {
   private readonly motion: MotionSample[] = []
   private readonly speed: SpeedSample[] = []
   private readonly handling: HandlingSample[] = []
+  private readonly proximity: ProximitySample[] = []
   private readonly audioFeatures: AudioFeatures[] = []
   /** 生の音。16bit 整数で持つ（Float32 の半分の大きさ）。足りなくなったら、倍の大きさに作り直す */
   private raw = new Int16Array(0)
@@ -49,7 +52,7 @@ export class Recorder {
   /** これまでに届いたイベントの、いちばん新しい時刻 */
   private lastT = 0
   /** drain() で、どこまで取り出したか */
-  private drained: ChunkStart = { motion: 0, speed: 0, handling: 0, audioFeatures: 0, raw: 0 }
+  private drained: ChunkStart = { motion: 0, speed: 0, handling: 0, proximity: 0, audioFeatures: 0, raw: 0 }
 
   constructor(sampleRate: number, options: RecorderOptions = {}) {
     this.sampleRate = sampleRate
@@ -89,6 +92,9 @@ export class Recorder {
       case 'handling':
         this.handling.push({ t: event.t, action: event.action })
         break
+      case 'proximity':
+        this.proximity.push(withoutKind(event))
+        break
       case 'audio':
         if (this.keepRawAudio) for (const block of this.aligner.align(event.t, event.samples)) this.appendRaw(block)
         break
@@ -103,7 +109,7 @@ export class Recorder {
   /** ここまでの記録を Recording にする。今の区間は、最後のイベントの時刻までとする */
   toRecording(): Recording {
     return assembleRecording({ sampleRate: this.sampleRate, durationSec: this.lastT, labels: this.labels.labels(this.lastT) }, [
-      this.chunkFrom({ motion: 0, speed: 0, handling: 0, audioFeatures: 0, raw: 0 }),
+      this.chunkFrom({ motion: 0, speed: 0, handling: 0, proximity: 0, audioFeatures: 0, raw: 0 }),
     ])
   }
 
@@ -117,6 +123,7 @@ export class Recorder {
       motion: this.motion.length,
       speed: this.speed.length,
       handling: this.handling.length,
+      proximity: this.proximity.length,
       audioFeatures: this.audioFeatures.length,
       raw: this.rawLength,
     }
@@ -128,6 +135,7 @@ export class Recorder {
       motion: this.motion.slice(from.motion),
       speed: this.speed.slice(from.speed),
       handling: this.handling.slice(from.handling),
+      proximity: this.proximity.slice(from.proximity),
       audioFeatures: this.audioFeatures.slice(from.audioFeatures),
       // slice は中身を写した新しい配列を作る（subarray は元と同じ領域を指すので、あとで書き換わる）
       rawAudio: this.raw.slice(from.raw, this.rawLength),
@@ -153,6 +161,7 @@ interface ChunkStart {
   motion: number
   speed: number
   handling: number
+  proximity: number
   audioFeatures: number
   raw: number
 }
@@ -163,6 +172,8 @@ export interface RecordingChunk {
   speed: SpeedSample[]
   /** #103 より前に端末に保存した記録の一部には、ない */
   handling?: HandlingSample[]
+  /** #37 より前に端末に保存した記録の一部には、ない */
+  proximity?: ProximitySample[]
   audioFeatures: AudioFeatures[]
   rawAudio: Int16Array
 }
@@ -196,11 +207,17 @@ export function assembleRecording(meta: RecordingMeta, chunks: readonly Recordin
     speed: chunks.flatMap((c) => c.speed),
     // `?? []` は、ないとき（#103 より前に保存した一部）に空の配列を使う。Ruby の `c.handling || []`
     handling: chunks.flatMap((c) => c.handling ?? []),
+    proximity: chunks.flatMap((c) => c.proximity ?? []),
     labels: meta.labels,
   }
 }
 
-/** イベントから kind を外して、SpeedSample にする。`{ kind, ...rest }` は Ruby の hash.except(:kind) */
-function withoutKind({ kind: _kind, ...sample }: Extract<SensorEvent, { kind: 'speed' }>): SpeedSample {
+/**
+ * イベントから kind を外して、記録の形（SpeedSample・ProximitySample）にする。`{ kind, ...rest }` は Ruby の hash.except(:kind)。
+ * 下の2行は「オーバーロード」：同じ関数に、引数の型ごとの戻り値の型を書き分ける（Ruby にはない。型だけの宣言）
+ */
+function withoutKind(event: Extract<SensorEvent, { kind: 'speed' }>): SpeedSample
+function withoutKind(event: Extract<SensorEvent, { kind: 'proximity' }>): ProximitySample
+function withoutKind({ kind: _kind, ...sample }: Extract<SensorEvent, { kind: 'speed' | 'proximity' }>): SpeedSample | ProximitySample {
   return sample
 }

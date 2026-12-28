@@ -8,6 +8,7 @@
  *   （記録モード（#21）で録ったデータで、閾値などを評価できる前提）
  * - 記録モードの記録（生の音を残さず、音の特徴量・動き・速さ・ラベルだけ）を書き出して読み込んでも、
  *   記録したときと同じ判定（動き・移動手段・異常スコア・警戒レベル）に戻る
+ * - 接近センサー（#37）の知らせも記録に残り、届かなかった区間ごと戻る。判定は変わらない（まだ使わない）
  *
  * [このファイルが担保すること]
  * 合成シナリオを WAV ＋ CSV に保存し、読み込み直して、実機と同じ経路
@@ -21,11 +22,12 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import type { AlertState } from '../../src/core/alertLevel.ts'
 import { DetectionPipeline, type PipelineTick } from '../../src/core/pipeline.ts'
+import { proximityAt, proximityGaps } from '../../src/core/proximity.ts'
 import { detect } from '../../src/sensors/detect.ts'
 import { PlaybackSource } from '../../src/sensors/PlaybackSource.ts'
 import { Recorder } from '../../src/sensors/recorder.ts'
 import { loadRecording, saveRecording } from '../../src/sensors/recordingFiles.ts'
-import { SCENARIOS, type ScenarioName, synthesizeScenario } from '../../src/sensors/synthetic.ts'
+import { SCENARIOS, type ScenarioName, synthesize, synthesizeScenario } from '../../src/sensors/synthetic.ts'
 import { runRecording } from './scenario.ts'
 
 /** レベルが変わった時刻とレベル（例：['62:0', '71.5:1', '72:2']） */
@@ -104,5 +106,41 @@ describe('機能3：リプレイ — 記録モードの記録（音は特徴量�
       // CSV に書くと小数の桁で丸められることはない（JavaScript の数値の文字列は、読み戻すと同じ値になる）
       assert.equal(b.anomaly.d2, a.anomaly.d2, `t=${a.t} の d²`)
     }
+  })
+})
+
+/**
+ * 接近センサー（#37・ADR-009）。外付けのセンサーの知らせは、いつも届くとは限らない。
+ * 記録モードで残して書き出し、読み直して流したときに、次が成り立つことを確かめる。
+ * - 届いた知らせが、そのまま同じ順に戻る。届かなかった区間も同じ（「分からない」の区間が消えたり増えたりしない）
+ * - 知らせがあってもなくても、警戒レベルの判定は変わらない（まだ判定に使わない。案A で確かめてから決める）
+ */
+describe('機能3：リプレイ — 接近センサーの知らせを記録し、届かなかった区間ごと戻す（#37）', () => {
+  it('立ち止まって待つ 40秒の記録を書き出して読み直すと、検知と「分からない」区間が同じに戻り、判定は変わらない', async () => {
+    const base = synthesize([{ durationSec: 40, gait: 'still', sound: 'street' }], { sampleRate: 8000 })
+    const sample = (t: number, state: 'present' | 'absent') => ({ t, device: 'switchbot-presence', state, sinceChangeSec: 0, rssi: -40 })
+    // 0〜12秒は人はいない、15秒に後ろから人が来て検知。18秒から 33秒まで届かない（体が電波をさえぎった、など）
+    const proximity = [sample(1, 'absent'), sample(6, 'absent'), sample(11, 'absent'), sample(15, 'present'), sample(18, 'present'), sample(33, 'absent')]
+    const original = { ...base, proximity }
+
+    // 記録したとき：実機と同じく、入力のイベントを Recorder とパイプラインの両方に渡す
+    const recorder = new Recorder(original.sampleRate)
+    const source = new PlaybackSource('device-like', original, { speed: Infinity })
+    await detect(
+      { name: source.name, stop: () => source.stop(), start: (listener) => source.start((e) => (recorder.onEvent(e), listener(e))) },
+      new DetectionPipeline(original.sampleRate),
+      (tick) => recorder.onTick(tick),
+    )
+    const loaded = loadRecording(saveRecording(recorder.toRecording()))
+
+    assert.deepEqual(loaded.proximity, proximity)
+    assert.deepEqual(proximityGaps(loaded.proximity ?? [], loaded.durationSec), proximityGaps(proximity, loaded.durationSec))
+    // 15秒に検知し、届かなくなって 10秒（STALE_SEC）を過ぎた 28.1秒は「分からない」。「人はいない」にはしない
+    assert.equal(proximityAt(loaded.proximity ?? [], 16), 'present')
+    assert.equal(proximityAt(loaded.proximity ?? [], 28.1), 'unknown')
+
+    const withProximity = await runRecording(loaded)
+    const without = await runRecording({ ...loaded, proximity: undefined })
+    assert.deepEqual(withProximity.ticks.map((t) => t.alert.level), without.ticks.map((t) => t.alert.level))
   })
 })

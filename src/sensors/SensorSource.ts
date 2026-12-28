@@ -8,6 +8,7 @@
  */
 import type { AudioFeatures } from '../core/audioFeatures.ts'
 import type { HandlingSample } from '../core/handling.ts'
+import type { ProximitySample } from '../core/proximity.ts'
 import type { MotionSample, SpeedSample } from '../core/signals.ts'
 
 /** 音のかたまり。マイクからは一定の長さ（例：1024 サンプル）ずつ届く */
@@ -65,7 +66,15 @@ export interface HeartbeatEvent {
  * `if (event.kind === 'audio')` と書くと、その中では TypeScript が event を AudioChunk として扱い、
  * event.samples を使えるようになる（型の絞り込み）。Ruby の case/in のパターンマッチに近い。
  */
-export type SensorEvent = AudioChunk | AudioFeaturesEvent | MotionEvent | SpeedEvent | HandlingEvent | HeartbeatEvent
+/**
+ * 接近センサーの知らせ（#37・ADR-009）。外付けのセンサー（今は SwitchBot 人感センサーPro）が、後ろの人を検知しているか。
+ * いつも届くとは限らない。届かない間は、core/proximity.ts の proximityAt が「分からない」とする
+ */
+export interface ProximityEvent extends ProximitySample {
+  kind: 'proximity'
+}
+
+export type SensorEvent = AudioChunk | AudioFeaturesEvent | MotionEvent | SpeedEvent | HandlingEvent | ProximityEvent | HeartbeatEvent
 
 export type SensorListener = (event: SensorEvent) => void
 
@@ -106,5 +115,7 @@ export interface Recording {
   speed?: SpeedSample[]
   /** スマホの操作の知らせ（#103）。ないとき（#103 より前の記録・合成データ）は、操作していないとみなす */
   handling?: HandlingSample[]
+  /** 接近センサーの知らせ（#37）。ないとき（#37 より前の記録・センサーを使わなかった記録）は、ずっと「分からない」 */
+  proximity?: ProximitySample[]
   labels: Label[]
 }

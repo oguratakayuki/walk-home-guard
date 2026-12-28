@@ -18,6 +18,7 @@
  */
 import type { AudioFeatures } from '../core/audioFeatures.ts'
 import { HANDLING_ACTIONS, type HandlingAction, type HandlingSample } from '../core/handling.ts'
+import type { ProximitySample } from '../core/proximity.ts'
 import type { MotionSample, SpeedSample } from '../core/signals.ts'
 import type { Label, Recording } from './SensorSource.ts'
 
@@ -277,6 +278,35 @@ export function formatHandlingCsv(handling: readonly HandlingSample[]): string {
   return ['t,action', ...handling.map((h) => `${h.t},${h.action}`)].join('\n') + '\n'
 }
 
+/**
+ * 接近センサーの CSV を読む（#37）。見出し `t,device,state,sinceChangeSec,rssi`。
+ * sinceChangeSec・rssi は、分からなければ -1（速さの CSV と同じ決まり）
+ */
+export function parseProximityCsv(text: string): ProximitySample[] {
+  const names = splitCells(splitLines(text)[0]?.line.toLowerCase() ?? '')
+  const deviceIndex = names.indexOf('device')
+  const stateIndex = names.indexOf('state')
+  if (deviceIndex < 0 || stateIndex < 0) throw new Error('接近センサーの CSV に device・state の列がない')
+  return parseCsv(text, ['t', 'sinceChangeSec', 'rssi'], [deviceIndex, stateIndex]).map(({ line, values: [t, since, rssi], cells }) => {
+    const state = cells[stateIndex]
+    if (state !== 'present' && state !== 'absent') throw new Error(`接近センサーの CSV の ${line}行目：state が ${state}（present・absent のどちらか）`)
+    return {
+      t,
+      device: cells[deviceIndex],
+      state,
+      // -1 は「分からない」。Ruby の since == -1 ? nil : since
+      sinceChangeSec: since === -1 ? undefined : since,
+      rssi: rssi === -1 ? undefined : rssi,
+    }
+  })
+}
+
+/** 接近センサーの知らせを CSV にする */
+export function formatProximityCsv(proximity: readonly ProximitySample[]): string {
+  const lines = proximity.map((p) => [p.t, p.device, p.state, p.sinceChangeSec ?? -1, p.rssi ?? -1].join(','))
+  return ['t,device,state,sinceChangeSec,rssi', ...lines].join('\n') + '\n'
+}
+
 /** 音の特徴量の CSV の見出し（AudioFeatures のキーの順） */
 const AUDIO_FEATURE_COLUMNS = ['t', 'rmsDb', 'centroidHz', 'highRatio', 'fluxDb', 'snrDb'] as const
 
@@ -305,6 +335,7 @@ export interface RecordingFiles {
   motionCsv: string
   speedCsv?: string
   handlingCsv?: string
+  proximityCsv?: string
   labelsCsv?: string
 }
 
@@ -324,11 +355,12 @@ export function loadRecording(files: RecordingFiles): Recording {
   const motion = parseMotionCsv(files.motionCsv)
   const speed = files.speedCsv === undefined ? undefined : parseSpeedCsv(files.speedCsv)
   const handling = files.handlingCsv === undefined ? undefined : parseHandlingCsv(files.handlingCsv)
+  const proximity = files.proximityCsv === undefined ? undefined : parseProximityCsv(files.proximityCsv)
   const labels = files.labelsCsv === undefined ? [] : parseLabelsCsv(files.labelsCsv)
   const sampleRate = wav?.sampleRate ?? FEATURES_ONLY_SAMPLE_RATE
   const audio = wav?.samples ?? new Float32Array(0)
   const durationSec = Math.max(audio.length / sampleRate, audioFeatures?.at(-1)?.t ?? 0, motion.at(-1)?.t ?? 0)
-  return { durationSec, sampleRate, audio, audioFeatures, motion, speed, handling, labels }
+  return { durationSec, sampleRate, audio, audioFeatures, motion, speed, handling, proximity, labels }
 }
 
 /** Recording を、ファイルの中身にする。音は 16bit にするので、わずかに丸められる。ないもの（空の音など）は省く */
@@ -338,6 +370,8 @@ export function saveRecording(recording: Recording): RecordingFiles {
   if (recording.audioFeatures) files.audioFeaturesCsv = formatAudioFeaturesCsv(recording.audioFeatures)
   if (recording.speed) files.speedCsv = formatSpeedCsv(recording.speed)
   if (recording.handling) files.handlingCsv = formatHandlingCsv(recording.handling)
+  // 接近センサーを使わなかった記録（行が 0）では、ファイルを作らない
+  if (recording.proximity && recording.proximity.length > 0) files.proximityCsv = formatProximityCsv(recording.proximity)
   return files
 }
 
@@ -348,6 +382,7 @@ export const RECORDING_FILE_NAMES = {
   motionCsv: 'motion.csv',
   speedCsv: 'speed.csv',
   handlingCsv: 'handling.csv',
+  proximityCsv: 'proximity.csv',
   labelsCsv: 'labels.csv',
 } as const satisfies Record<keyof RecordingFiles, string>
 

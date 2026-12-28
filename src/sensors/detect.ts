@@ -57,6 +57,9 @@ export function detect(
       case 'handling':
         pipeline.pushHandling(event)
         break
+      case 'proximity':
+        // 接近センサー（#37）は、まだ判定に使わない。記録して、止まっている間の検知が当てになるかを確かめてから決める（案A）
+        break
       case 'heartbeat': {
         const { changed, ...state } = health.check(event.t)
         if (changed) onHealth?.(state)

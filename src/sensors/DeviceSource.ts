@@ -13,14 +13,18 @@
  * MotionSource   ─ MotionEvent ──┤
  * LocationSource ─ SpeedEvent ───┤
  * HandlingSource ─ HandlingEvent ┼─▶ listener（detect）
+ * ProximitySource ─ ProximityEvent ┤（記録モードだけ。#37）
  * 1秒ごと        ─ Heartbeat ────┘
  * ```
+ *
+ * 接近センサー（外付け。#37・ADR-009）は、使えなくても計測を止めない。届かないことがある前提で扱う。
  */
 import { HandlingSource } from './HandlingSource.ts'
 import { canKeepAlive, startKeepAlive, stopKeepAlive } from './keepAlive.ts'
 import { LocationSource, type LocationStatus, requestLocationPermission } from './LocationSource.ts'
 import { MicSource } from './MicSource.ts'
 import { MotionSource } from './MotionSource.ts'
+import { ProximitySource } from './ProximitySource.ts'
 import type { SensorListener, SensorSource } from './SensorSource.ts'
 
 export class DeviceSource implements SensorSource {
@@ -30,6 +34,8 @@ export class DeviceSource implements SensorSource {
   readonly location = new LocationSource()
   /** スマホの操作（タッチ・前に出た・裏に回った。#103） */
   readonly handling = new HandlingSource()
+  /** 接近センサー（#37）。使わないとき（記録モード以外）は null。BLE の受け取りは電池を多く使うため */
+  readonly proximity: ProximitySource | null
   /** 位置の許可を求めた結果を、LocationSource に渡す（マイクの許可のあとに決まる） */
   private resolveLocation: ((status: LocationStatus) => void) | null = null
   private timer: number | null = null
@@ -41,7 +47,8 @@ export class DeviceSource implements SensorSource {
    */
   keepAlive: string = canKeepAlive() ? 'pending' : 'unsupported'
 
-  constructor(sampleRate = 48000) {
+  constructor(sampleRate = 48000, options: { proximity?: boolean } = {}) {
+    this.proximity = options.proximity ? new ProximitySource() : null
     this.mic = new MicSource(sampleRate, async () => {
       const location = await requestLocationPermission()
       this.resolveLocation?.(location)
@@ -75,6 +82,8 @@ export class DeviceSource implements SensorSource {
         this.motion.start(listener, startedAtMs),
         this.location.start(listener, startedAtMs, locationReady),
         this.handling.start(listener, startedAtMs),
+        // 使わないときは、すぐに終わる Promise を置く（Promise.all の並びをそろえる）
+        this.proximity?.start(listener, startedAtMs) ?? Promise.resolve(),
       ])
     } catch (error) {
       this.stop()
@@ -89,6 +98,7 @@ export class DeviceSource implements SensorSource {
     this.motion.stop()
     this.location.stop()
     this.handling.stop()
+    this.proximity?.stop()
     this.resolveLocation = null
     if (this.keepingAlive) {
       this.keepingAlive = false

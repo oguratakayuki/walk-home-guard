@@ -13,6 +13,7 @@ import type { DeviceSource } from '../../sensors/DeviceSource.ts'
 import type { SensorHealth } from '../../sensors/health.ts'
 import type { LocationInfo } from '../../sensors/LocationSource.ts'
 import type { SettingValue } from '../../sensors/MicSource.ts'
+import type { ProximitySource } from '../../sensors/ProximitySource.ts'
 
 /** 位置の速さの状態を、画面の文にする */
 function locationText(info: LocationInfo): string {
@@ -39,6 +40,19 @@ function settingText(value: SettingValue): string {
   if (value === false) return '✅ オフ'
   if (value === undefined) return '❔ 不明（ブラウザが答えない）'
   return `⚠️ オンのまま（${String(value)}）`
+}
+
+/** 接近センサー（#37）の行。届かないことがある前提で、「分からない」も出す */
+function proximityText(proximity: ProximitySource | null): string {
+  if (proximity === null) return 'この画面では使わない（記録モードで使う）'
+  if (proximity.status === 'off') return '使わない（BLE の画面で、自分のセンサーを登録すると使う）'
+  if (proximity.status === 'starting') return '始めています'
+  if (proximity.status !== 'on') return `⚠️ ${proximity.status}`
+  const { reading, ageSec } = proximity.now()
+  if (ageSec === null) return '❔ まだ届いていない'
+  const age = `（${ageSec.toFixed(0)}秒前）`
+  if (reading === 'unknown') return `❔ 届いていない${age}`
+  return reading === 'present' ? `🔴 人を検知中${age}` : `✅ 人はいない${age}`
 }
 
 export function DevicePanel({ device, health }: { device: DeviceSource; health: SensorHealth | null }) {
@@ -87,6 +101,10 @@ export function DevicePanel({ device, health }: { device: DeviceSource; health: 
           <tr>
             <th>位置の速さ</th>
             <td>{locationText(device.location.info)}</td>
+          </tr>
+          <tr>
+            <th>接近センサー</th>
+            <td>{proximityText(device.proximity)}</td>
           </tr>
           <tr>
             <th>音の自動の再開</th>

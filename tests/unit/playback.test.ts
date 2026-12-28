@@ -36,6 +36,19 @@ describe('PlaybackSource：流れる内容', () => {
     for (let i = 1; i < events.length; i++) assert.ok(events[i].t >= events[i - 1].t)
   })
 
+  it('接近センサー（#37）の知らせも、時刻の順に、ほかのイベントの間に挟まって届く', async () => {
+    const proximity = [
+      { t: 0.4, device: 'switchbot-presence', state: 'absent' as const },
+      { t: 2, device: 'switchbot-presence', state: 'present' as const },
+    ]
+    const events: SensorEvent[] = []
+    await new PlaybackSource('test', { ...recording, proximity }, { speed: Infinity }).start((e) => events.push(e))
+    // flatMap で、接近センサーの知らせだけを取り出し、kind を外して比べる。Ruby の filter_map
+    const received = events.flatMap((e) => (e.kind === 'proximity' ? [{ t: e.t, device: e.device, state: e.state }] : []))
+    assert.deepEqual(received, proximity)
+    for (let i = 1; i < events.length; i++) assert.ok(events[i].t >= events[i - 1].t)
+  })
+
   it('イベントの時刻は、前のイベントより前に戻らない', async () => {
     const events = await playAll()
     for (let i = 1; i < events.length; i++) assert.ok(events[i].t >= events[i - 1].t)
