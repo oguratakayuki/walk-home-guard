@@ -130,7 +130,7 @@
   {"kind":"snatch","targetsPerson":true,"date":"2018-01-24","hour":20,"weekday":3,"area":{"code":"402311","name":"那珂川町","town":"恵子６丁目"},"placeType":"その他","granularity":"town","source":"fukuoka-police-crime"},
   {"kind":"snatch","targetsPerson":true,"date":"2018-01-02","hour":15,"weekday":2,"area":{"code":"402311","name":"那珂川町","town":"片縄８丁目"},"placeType":"道路上","granularity":"town","source":"fukuoka-police-crime"},
   {"kind":"snatch","targetsPerson":true,"date":"2018-10-23","hour":1,"weekday":2,"area":{"code":"403491","name":"粕屋町","town":"大字仲原"},"placeType":"道路上","granularity":"town","source":"fukuoka-police-crime"},
-  {"kind":"snatch","targetsPerson":true,"date":"2018-11-12","hour":1,"weekday":1,"area":{"code":"","name":"那珂川市","town":"片縄８丁目"},"placeType":"道路上","granularity":"town","source":"fukuoka-police-crime"},
+  {"kind":"snatch","targetsPerson":true,"date":"2018-11-12","hour":1,"weekday":1,"area":{"code":"402311","name":"那珂川市","town":"片縄８丁目"},"placeType":"道路上","granularity":"town","source":"fukuoka-police-crime"},
   {"kind":"snatch","targetsPerson":true,"date":"2019-10-01","hour":14,"weekday":2,"area":{"code":"401013","name":"北九州市門司区","town":"桃山台"},"placeType":"道路上","granularity":"town","source":"fukuoka-police-crime"},
   {"kind":"snatch","targetsPerson":true,"date":"2019-01-04","hour":19,"weekday":5,"area":{"code":"401056","name":"北九州市戸畑区","town":"銀座１丁目"},"placeType":"道路上","granularity":"town","source":"fukuoka-police-crime"},
   {"kind":"snatch","targetsPerson":true,"date":"2019-12-28","hour":2,"weekday":6,"area":{"code":"401064","name":"北九州市小倉北区","town":"魚町４丁目"},"placeType":"道路上","granularity":"town","source":"fukuoka-police-crime"},

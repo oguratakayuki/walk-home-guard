@@ -18,7 +18,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Incident, Manifest, SourceInfo } from '../../src/core/placeInfo.ts'
 import { repoRoot } from '../lib/repoRoot.ts'
-import { buildStats, decodeCsv, kindOfResource, parseCrimeCsv, splitCsvLine } from './crimeCsv.ts'
+import { buildStats, decodeCsv, fillAreaCodes, kindOfResource, parseCrimeCsv, splitCsvLine } from './crimeCsv.ts'
 
 /** BODIK の、年ごとのデータの番号（package の id）。新しい年が出たら足す */
 const PACKAGES: { year: number; id: string }[] = [
@@ -122,16 +122,17 @@ function writeRows(file: string, head: Record<string, unknown>, key: string, row
 
 function build(): void {
   const packages = readPackages()
-  const incidents: Incident[] = []
+  const parsed: Incident[] = []
   for (const pkg of packages) {
     for (const { name, text } of readCsvs(pkg)) {
       const kind = kindOfResource(name)
       if (kind === null) throw new Error(`${pkg.year} の「${name}」の手口が分かりません。crimeCsv.ts の KIND_BY_NAME に足してください`)
-      incidents.push(...parseCrimeCsv(text, kind, SOURCE_ID))
+      parsed.push(...parseCrimeCsv(text, kind, SOURCE_ID))
     }
   }
+  const incidents = fillAreaCodes(parsed)
   const years = packages.map((p) => p.year)
-  const { cells, unknownHour } = buildStats(incidents, years.length, SOURCE_ID)
+  const { cells, unknownHour, unknownArea } = buildStats(incidents, years.length, SOURCE_ID)
   const snatch = incidents.filter((i) => i.targetsPerson)
 
   const source: SourceInfo = {
@@ -148,9 +149,9 @@ function build(): void {
 
   mkdirSync(outDir, { recursive: true })
   writeFileSync(join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n')
-  writeRows('crime-stats.json', { unknownHour }, 'cells', cells)
+  writeRows('crime-stats.json', { unknownHour, unknownArea }, 'cells', cells)
   writeRows('crime-incidents.json', {}, 'incidents', snatch)
-  console.log(`出来事 ${incidents.length}件（うち、ひったくり ${snatch.length}件）・集計 ${cells.length}行・何時台が不明 ${JSON.stringify(unknownHour)}`)
+  console.log(`出来事 ${incidents.length}件（うち、ひったくり ${snatch.length}件）・集計 ${cells.length}行・何時台が不明 ${JSON.stringify(unknownHour)}・市区町村が不明 ${JSON.stringify(unknownArea)}`)
 }
 
 async function main(): Promise<void> {

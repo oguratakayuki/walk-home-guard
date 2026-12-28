@@ -105,7 +105,7 @@ export function CrimeStatsPanel() {
           </div>
           <p className="note">
             件数は{table[0]?.cells.snatch?.years ?? ''}年分の合計です。「×」は、件数の少ない区ほど県全体の傾向に寄せて見積もった値の、区・市町村の平均との比です。
-            人口や人通りで割っていないので、人の多い区ほど大きく出ます。何時台が分からない出来事は、表に入れていません。
+            人口や人通りで割っていないので、人の多い区ほど大きく出ます。何時台・市区町村が分からない出来事は、表に入れていません。
           </p>
           {source && <p className="note">出典：{sourceLine(data.manifest, source)}。取り込んだ日 {data.manifest.sources.find((s) => s.id === source)?.fetchedAt}</p>}
         </>

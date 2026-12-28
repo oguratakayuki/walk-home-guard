@@ -11,13 +11,15 @@
  * - 区切りのカンマだけの行（空の行）は飛ばす（数万行入った年がある）
  * - 集計：出来事のなかった区も、すべての時間帯・手口の行ができる（均した値が要るため）
  * - 集計：何時台が分からない出来事は、時間帯に入れずに数える
+ * - 市区町村コードが空の出来事（2018年の那珂川市で見つかった）は、同じ名前のほかの出来事のコードで補う。
+ *   補えなければ、区に入れずに数える（黙って落とさない）
  *
  * 単体テスト：手で作った短い CSV で確かめる。実際のファイルから作った JSON は、public/data/ にコミットしてある。
  */
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { CRIME_KINDS, TIME_BANDS } from '../../src/core/placeInfo.ts'
-import { buildStats, decodeCsv, kindOfResource, parseCrimeCsv, parseDate, parseHour, splitCsvLine, weekdayOf } from '../../scripts/data/crimeCsv.ts'
+import { buildStats, decodeCsv, fillAreaCodes, kindOfResource, parseCrimeCsv, parseDate, parseHour, splitCsvLine, weekdayOf } from '../../scripts/data/crimeCsv.ts'
 
 const HEAD_2018 = '罪名,手口,管轄警察署（発生地）,管轄交番・駐在所（発生地）,市区町村コード（発生地）,都道府県（発生地）,市区町村（発生地）,町丁目（発生地）,発生年月日（始期）,発生時（始期）,発生場所の属性,被害者の性別'
 const HEAD_2024 = HEAD_2018.split(',').map((h) => `"${h === '発生場所の属性' ? '発生場所' : h}"`).join(',')
@@ -87,6 +89,26 @@ describe('crimeCsv：1つの CSV を出来事にする', () => {
 
   it('必要な列がなければ、列名つきで止まる', () => {
     assert.throws(() => parseCrimeCsv('罪名,手口\n窃盗,ひったくり', 'snatch', 'src'), /市区町村コード（発生地） の列がない/)
+  })
+})
+
+describe('crimeCsv：市区町村コードが空の出来事', () => {
+  const csv = [
+    HEAD_2018,
+    '窃盗,ひったくり,署,交番,402311,福岡県,那珂川市,,2018/12/1,1,道路上,女性',
+    '窃盗,ひったくり,署,交番,,福岡県,那珂川市,,2018/11/12,1,道路上,女性',
+    '窃盗,ひったくり,署,交番,,福岡県,どこか,,2018/11/13,1,道路上,女性',
+  ].join('\n')
+  const incidents = fillAreaCodes(parseCrimeCsv(csv, 'snatch', 'src'))
+
+  it('同じ名前のほかの出来事のコードで補う。補えなければ空のまま', () => {
+    assert.deepEqual(incidents.map((i) => i.area.code), ['402311', '402311', ''])
+  })
+
+  it('集計では、補えなかった出来事を区に入れずに数える', () => {
+    const { cells, unknownArea } = buildStats(incidents, 1, 'src')
+    assert.equal(cells.filter((c) => c.kind === 'snatch').reduce((sum, c) => sum + c.count, 0), 2)
+    assert.deepEqual(unknownArea, { snatch: 1 })
   })
 })
 

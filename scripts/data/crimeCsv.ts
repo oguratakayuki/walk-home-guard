@@ -125,6 +125,17 @@ export function parseCrimeCsv(text: string, kind: CrimeKind, source: string): In
   return incidents
 }
 
+/**
+ * 市区町村コードが空の出来事に、同じ市区町村の名前の、ほかの出来事のコードを入れる。
+ * 2018年の那珂川市（2018年10月に町から市になった）で、コードが空の行があった。黙って集計から落とさないため。
+ * 名前でも決まらなければ、コードは空のまま（buildStats が unknownArea に数える）
+ */
+export function fillAreaCodes(incidents: readonly Incident[]): Incident[] {
+  const codeByName = new Map<string, string>()
+  for (const i of incidents) if (i.area.code !== '' && !codeByName.has(i.area.name)) codeByName.set(i.area.name, i.area.code)
+  return incidents.map((i) => (i.area.code !== '' ? i : { ...i, area: { ...i.area, code: codeByName.get(i.area.name) ?? '' } }))
+}
+
 /** CSV のバイトを文字にする。UTF-8 として読めればそのまま（先頭の BOM は外す）、だめなら cp932 */
 export function decodeCsv(bytes: Uint8Array): string {
   try {
@@ -145,20 +156,25 @@ function round(x: number, digits: number): number {
  * 出来事から、区（市区町村） × 時間帯 × 手口の集計を作る。
  * - どこかの手口で1件でもあった区は、すべての時間帯・手口の行を作る（0件の区も、均した値が要るため）
  * - 均す前提（ガンマ分布）は、手口 × 時間帯ごとに、区をまたいで求める。機会の量は「年数 × 時間帯の時間数」
- * - 何時台が分からない出来事は、時間帯に入れず unknownHour に数える
+ * - 何時台が分からない出来事は、時間帯に入れず unknownHour に数える。市区町村が分からない出来事は unknownArea に数える
+ *   （先に fillAreaCodes でコードを補っておく）
  */
 export function buildStats(
   incidents: readonly Incident[],
   years: number,
   source: string,
-): { cells: StatsCell[]; unknownHour: Partial<Record<CrimeKind, number>> } {
+): { cells: StatsCell[]; unknownHour: Partial<Record<CrimeKind, number>>; unknownArea: Partial<Record<CrimeKind, number>> } {
   const areas = new Map<string, Area>()
   const counts = new Map<string, number>()
   const unknownHour: Partial<Record<CrimeKind, number>> = {}
+  const unknownArea: Partial<Record<CrimeKind, number>> = {}
   /** 集計の鍵（区・時間帯・手口） */
   const key = (code: string, band: string, kind: string) => `${code}|${band}|${kind}`
   for (const i of incidents) {
-    if (i.area.code === '') continue
+    if (i.area.code === '') {
+      unknownArea[i.kind] = (unknownArea[i.kind] ?? 0) + 1
+      continue
+    }
     // 町丁目は持たない（区の集計なので）。名前は最初に見たもの
     if (!areas.has(i.area.code)) areas.set(i.area.code, { code: i.area.code, name: i.area.name })
     if (i.hour === null) {
@@ -194,5 +210,5 @@ export function buildStats(
       }
     }
   }
-  return { cells, unknownHour }
+  return { cells, unknownHour, unknownArea }
 }

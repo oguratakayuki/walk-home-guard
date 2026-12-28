@@ -42,6 +42,7 @@ describe('crimeStats：集計を引く', () => {
   })
   const file: CrimeStatsFile = {
     unknownHour: {},
+    unknownArea: {},
     cells: [cell('401002', 'B区', 'night', 'snatch', 3), cell('401001', 'A区', 'night', 'snatch', 1), cell(PREFECTURE_CODE, '福岡県', 'night', 'snatch', 4)],
   }
 

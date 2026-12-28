@@ -130,6 +130,8 @@ export interface StatsCell {
 export interface CrimeStatsFile {
   /** 何時台が分からず、時間帯に入れられなかった件数（手口ごと） */
   unknownHour: Partial<Record<CrimeKind, number>>
+  /** 市区町村が分からず、区に入れられなかった件数（手口ごと） */
+  unknownArea: Partial<Record<CrimeKind, number>>
   cells: StatsCell[]
 }
 
