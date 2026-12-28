@@ -5,6 +5,8 @@
  * - メーカーの番号は、10進（'2409'）でも 16進（'0x0969'）でも、同じ SwitchBot として読む
  * - サービスの UUID は、Bluetooth の基本の形なら 16 ビットの番号（fd3d）に縮める
  * - SwitchBot のメーカーのデータの先頭 6バイト（MAC アドレス）は、表示で伏せる
+ * - SwitchBot の種類の文字を、サービスのデータの先頭のバイトから読む（名前を流さない機器を見分けるため）
+ * - 名前のない電波が届いても、覚えた名前を消さない
  * - 前の値から変わったバイトの位置を、正しく返す。初めて届いたときは変化にしない
  *   （センサーの前で手を振って、「検知」が入るバイトを探すため）
  *
@@ -12,7 +14,33 @@
  */
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { type AdvertSnapshot, changedIndices, diffSnapshot, looksLikeSwitchBot, parseCompanyId, shortUuid, toFields, toHex } from '../../src/core/bleAdvert.ts'
+import {
+  type AdvertSnapshot,
+  changedIndices,
+  diffSnapshot,
+  keepName,
+  looksLikeSwitchBot,
+  parseCompanyId,
+  shortUuid,
+  switchBotTypeChar,
+  toFields,
+  toHex,
+} from '../../src/core/bleAdvert.ts'
+
+describe('bleAdvert：名前を流さない機器を見分ける', () => {
+  it('サービスのデータの先頭のバイトの下 7ビットを、種類の文字にする。先頭のビットは落とす。読めなければ null', () => {
+    assert.equal(switchBotTypeChar(toFields({}, { fd3d: [0x54, 0x00] })), 'T') // 0x54 は 'T'
+    assert.equal(switchBotTypeChar(toFields({}, { fd3d: [0xd4, 0x00] })), 'T') // 先頭のビットが立っていても 'T'
+    assert.equal(switchBotTypeChar(toFields({}, { fd3d: [0x01] })), null) // 表示できない文字
+    assert.equal(switchBotTypeChar(toFields({ '2409': [1, 2] }, {})), null) // サービスのデータがない
+  })
+
+  it('名前のない電波が届いても、前の名前を使う。新しい名前があれば、そちらにする', () => {
+    assert.equal(keepName('WoPresence', null), 'WoPresence')
+    assert.equal(keepName(null, 'WoPresence'), 'WoPresence')
+    assert.equal(keepName(null, null), null)
+  })
+})
 
 const MAC = [0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff]
 

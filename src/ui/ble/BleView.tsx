@@ -2,20 +2,25 @@
  * Bluetooth の電波の確かめ（#37、開発用）。SwitchBot の人感センサーの「検知」が、電波のどこに入るかを探す。
  *
  * 画面の上から：
- * 1. 開始・停止と、「SwitchBot だけ」の切り替え
- * 2. 届いた機器ごとのカード：名前・電波の強さ・届いた回数・最後に届いてからの秒数・データの 16進
+ * 1. 開始・停止と、「SwitchBot だけ」「登録したセンサーだけ」の切り替え
+ * 2. 届いた機器ごとのカード：名前・種類の文字・電波の強さ・届いた回数・最後に届いてからの秒数・データの 16進
  *    前の値から変わったバイトは、色を付ける（3秒で消える）
+ *    「自分のセンサーにする」で、その機器を登録する。近くの家の SwitchBot の機器も、同じ形の電波を流しているため
  * 3. 変わった時刻の履歴（新しい順に 30件）。センサーの前で手を振ったあと、ここに出るかを見る
  *
- * 受け取ったデータは、画面に出すだけで、保存も送信もしない。MAC アドレスは、末尾の 2つ以外を伏せる。
+ * 受け取ったデータは、画面に出すだけで、保存も送信もしない。登録した機器の番号だけを、端末の中に覚える（ownSensor.ts）。
+ * MAC アドレスは、末尾の 2つ以外を伏せる。
  */
 import { useEffect, useRef, useState } from 'react'
-import { type AdvertChange, type AdvertSnapshot, diffSnapshot, looksLikeSwitchBot, toHex } from '../../core/bleAdvert.ts'
+import { type AdvertChange, type AdvertSnapshot, diffSnapshot, keepName, looksLikeSwitchBot, switchBotTypeChar, toHex } from '../../core/bleAdvert.ts'
 import { bleAvailability, startBleScan, stopBleScan } from '../../sensors/bleScan.ts'
+import { loadOwnSensor, saveOwnSensor } from '../../sensors/ownSensor.ts'
 
 /** 機器ごとに覚えておくこと */
 interface DeviceState {
   last: AdvertSnapshot
+  /** 覚えている名前（名前のない電波が届いても消さない） */
+  name: string | null
   count: number
   /** データごとに、最後に変わった時刻と位置（色を付けるため） */
   lastChange: Record<string, { t: number; changed: number[] }>
@@ -47,6 +52,9 @@ export function BleView() {
   const availability = bleAvailability()
   const [scanning, setScanning] = useState(false)
   const [onlySwitchBot, setOnlySwitchBot] = useState(true)
+  // useState に関数を渡すと、最初の1回だけ呼ばれる（描き直すたびに localStorage を読まないため）
+  const [ownSensor, setOwnSensor] = useState<string | null>(() => loadOwnSensor())
+  const [onlyOwn, setOnlyOwn] = useState(() => loadOwnSensor() !== null)
   const [error, setError] = useState<string | null>(null)
   // useRef は、変えても描き直さない入れ物。電波が届くたびに書き換え、描き直しは RENDER_MS ごとにまとめる
   const devices = useRef(new Map<string, DeviceState>())
@@ -75,9 +83,10 @@ export function BleView() {
         const changes = diffSnapshot(prev?.last ?? null, snapshot)
         const lastChange = { ...prev?.lastChange }
         for (const c of changes) lastChange[c.key] = { t: c.t, changed: c.changed }
-        devices.current.set(deviceId, { last: snapshot, count: (prev?.count ?? 0) + 1, lastChange })
+        const name = keepName(prev?.name ?? null, snapshot.name)
+        devices.current.set(deviceId, { last: snapshot, name, count: (prev?.count ?? 0) + 1, lastChange })
         if (changes.length > 0) {
-          history.current = [...changes.map((c) => ({ ...c, deviceId, name: snapshot.name })), ...history.current].slice(0, HISTORY)
+          history.current = [...changes.map((c) => ({ ...c, deviceId, name })), ...history.current].slice(0, HISTORY)
         }
       })
       setScanning(true)
@@ -85,6 +94,13 @@ export function BleView() {
       // 権限を断った・Bluetooth が切れている、など
       setError(e instanceof Error ? e.message : String(e))
     }
+  }
+
+  /** 自分のセンサーを登録する・外す。登録したら「登録したセンサーだけ」をオンにする */
+  const register = (deviceId: string | null) => {
+    saveOwnSensor(deviceId)
+    setOwnSensor(deviceId)
+    setOnlyOwn(deviceId !== null)
   }
 
   const stop = async () => {
@@ -95,9 +111,11 @@ export function BleView() {
   const { now } = view
   // [...map] は Ruby の map.to_a（[キー, 値] の並び）。写すときに作ってある
   const shown = view.devices
-    .filter(([, d]) => !onlySwitchBot || looksLikeSwitchBot(d.last.name, d.last.fields))
+    .filter(([id]) => !(onlyOwn && ownSensor !== null) || id === ownSensor)
+    .filter(([, d]) => !onlySwitchBot || looksLikeSwitchBot(d.name, d.last.fields))
     .toSorted(([, a], [, b]) => b.last.rssi - a.last.rssi)
-  const shownHistory = view.history.filter((h) => !onlySwitchBot || shown.some(([id]) => id === h.deviceId))
+  // 履歴も、カードに出ている機器の分だけ
+  const shownHistory = view.history.filter((h) => shown.some(([id]) => id === h.deviceId))
 
   return (
     <section>
@@ -114,15 +132,36 @@ export function BleView() {
           <input type="checkbox" checked={onlySwitchBot} onChange={(e) => setOnlySwitchBot(e.target.checked)} />
           SwitchBot だけ
         </label>
+        <label>
+          <input type="checkbox" checked={onlyOwn} disabled={ownSensor === null} onChange={(e) => setOnlyOwn(e.target.checked)} />
+          登録したセンサーだけ
+        </label>
+        {ownSensor !== null && (
+          <button type="button" onClick={() => register(null)}>
+            登録を外す（{maskId(ownSensor)}）
+          </button>
+        )}
       </div>
       {error && <p className="note">始められませんでした：{error}（Bluetooth と位置情報がオンか、権限を許可したかを確かめてください）</p>}
       {scanning && shown.length === 0 && <p className="note">まだ届いていません。センサーの近くで待ってください。</p>}
+      {ownSensor === null && (
+        <p className="note">
+          自分のセンサーの見分け方：スマホをセンサーにくっつけると、いちばん上（電波が -30〜-50 dBm）に出ます。公式アプリの「デバイス情報」の
+          BLE の MAC アドレスの末尾と合えば確定です。「自分のセンサーにする」を押すと、次からはそれだけを出します。
+        </p>
+      )}
 
       {shown.map(([id, d]) => (
-        <div key={id} className="ble-device">
+        <div key={id} className={id === ownSensor ? 'ble-device own' : 'ble-device'}>
           <div className="ble-title">
-            <strong>{d.last.name ?? '（名前なし）'}</strong> {maskId(id)}　電波 {d.last.rssi} dBm　{d.count}回
-            {((now - d.last.t) / 1000).toFixed(1)}秒前
+            {id === ownSensor && '★ 自分のセンサー　'}
+            <strong>{d.name ?? '（名前なし）'}</strong> {maskId(id)}　種類 {switchBotTypeChar(d.last.fields) ?? '—'}　電波 {d.last.rssi} dBm
+            {d.count}回　{((now - d.last.t) / 1000).toFixed(1)}秒前
+            {id !== ownSensor && (
+              <button type="button" onClick={() => register(id)}>
+                自分のセンサーにする
+              </button>
+            )}
           </div>
           {d.last.fields.length === 0 && <div className="note">データなし</div>}
           {d.last.fields.map((f) => {

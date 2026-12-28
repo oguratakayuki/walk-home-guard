@@ -96,6 +96,29 @@ export function changedIndices(prev: readonly number[], next: readonly number[])
 }
 
 /**
+ * SwitchBot の機器の種類を表す文字。サービスのデータ（fd3d）の先頭のバイトの下 7ビットが、種類の文字になっている
+ * （SwitchBotAPI-BLE の文書。例：'T' は温湿度計、'c' はカーテン）。人感センサーPro の文字は、文書では確かめられていない。
+ * 名前を流さない機器も多いので、名前の代わりに見分ける手がかりにする。読めなければ null
+ */
+export function switchBotTypeChar(fields: readonly AdvertField[]): string | null {
+  const service = fields.find((f) => f.key === `サービス ${SWITCHBOT_SERVICE_UUID16}`)
+  const first = service?.bytes[0]
+  if (first === undefined) return null
+  // & 0x7f は、先頭のビット（暗号化の印など）を落とす。Ruby の first & 0x7f
+  const code = first & 0x7f
+  // 表示できる文字（空白〜チルダ）だけを返す
+  return code >= 0x20 && code <= 0x7e ? String.fromCharCode(code) : null
+}
+
+/**
+ * 名前を覚えておく。同じ機器でも、名前を入れた電波と入れない電波が交互に届くことがあるので、
+ * 新しい電波に名前がなければ、前の名前を使う。Ruby の next || prev
+ */
+export function keepName(prev: string | null, next: string | null): string | null {
+  return next ?? prev
+}
+
+/**
  * 前の受け取りと比べ、変わったデータを返す。前がなければ（初めて届いた）、変化として数えない。
  * 伏せる位置（MAC アドレス）は変わらないはずなので、比べる対象から外さない（変われば、別の機器が混ざった印）
  */
