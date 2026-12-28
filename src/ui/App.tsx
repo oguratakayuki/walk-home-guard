@@ -1,21 +1,23 @@
 /**
- * アプリの最上位の画面。上のタブで「見守り」「解析ビュー」「記録モード」を切り替える。
+ * アプリの最上位の画面。上のタブで「見守り」「解析ビュー」「記録モード」「BLE」を切り替える。
  *
- * 見守り画面は #15。記録モード（#21）は開発者向け。
- * 画面が3つだけなので、ルーティングのライブラリは使わず、どれを出すかを状態で持つ。
+ * 見守り画面は #15。記録モード（#21）と BLE（#37、SwitchBot の電波の確かめ）は開発者向け。
+ * 画面が4つだけなので、ルーティングのライブラリは使わず、どれを出すかを状態で持つ。
  */
 import { useState } from 'react'
 import type { Recording } from '../sensors/SensorSource.ts'
 import { AnalysisView } from './analysis/AnalysisView.tsx'
+import { BleView } from './ble/BleView.tsx'
 import { GuardView } from './guard/GuardView.tsx'
 import { RecordView } from './record/RecordView.tsx'
 
-type Screen = 'guard' | 'analysis' | 'record'
+type Screen = 'guard' | 'analysis' | 'record' | 'ble'
 
 const TABS: { screen: Screen; title: string }[] = [
   { screen: 'guard', title: '見守り' },
   { screen: 'analysis', title: '解析ビュー' },
   { screen: 'record', title: '記録モード' },
+  { screen: 'ble', title: 'BLE' },
 ]
 
 export default function App() {
@@ -51,6 +53,7 @@ export default function App() {
       {/* key が変わると、React は部品を作り直す（中の状態も最初から） */}
       {screen === 'analysis' && <AnalysisView key={opened?.n ?? 0} opened={opened ?? undefined} />}
       {screen === 'record' && <RecordView onRecordingChange={setRecording} onOpen={openInAnalysis} />}
+      {screen === 'ble' && <BleView />}
     </main>
   )
 }
