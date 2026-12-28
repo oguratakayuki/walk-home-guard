@@ -151,3 +151,35 @@ export function changeLine(change: AdvertChange, label: string): string {
 export function firstSeen(snapshot: AdvertSnapshot): AdvertChange[] {
   return snapshot.fields.map((field) => ({ t: snapshot.t, key: field.key, changed: [], hex: toHex(field) }))
 }
+
+/**
+ * 人感センサーPro（WoPresence）の状態。SwitchBot の文書にない機種なので、実機の受け取りから読んだ仮説（2026-12-28）。
+ * メーカーのデータ（先頭 6バイトは MAC アドレス）のうち：
+ * - 6バイト目：データが変わった回数（1 ずつ増える。検知に限らない）
+ * - 7バイト目の 0x40 の位：人を検知している間は 1（cc）、いないと 0（8c）
+ * - 8・9バイト目：検知の状態が最後に変わってから の秒数（16ビット。上の位が先）
+ * - 11バイト目：まだ分からない（84 → 82 などに変わる）
+ * 不在判定を 15秒にしても、立ち止まってから「未検知」になるまで約 30秒かかった。
+ */
+export interface PresenceState {
+  detected: boolean
+  secondsSinceChange: number
+  changeCount: number
+  unknown11: number
+}
+
+/** WoPresence のメーカーのデータを読む。形が合わなければ null */
+export function readPresence(name: string | null, fields: readonly AdvertField[]): PresenceState | null {
+  if (!name?.startsWith('WoPresence')) return null
+  const field = fields.find((f) => f.key === `メーカー 0x${SWITCHBOT_COMPANY_ID.toString(16).padStart(4, '0')}`)
+  const b = field?.bytes
+  if (b === undefined || b.length < 12) return null
+  return {
+    // & 0x40 は、7バイト目の 0x40 の位だけを取り出す。Ruby の b[7] & 0x40
+    detected: (b[7] & 0x40) !== 0,
+    // 上の位 × 256 ＋ 下の位。Ruby の (b[8] << 8) | b[9]
+    secondsSinceChange: (b[8] << 8) | b[9],
+    changeCount: b[6],
+    unknown11: b[11],
+  }
+}

@@ -6,13 +6,14 @@
  * 2. 届いた機器ごとのカード：名前・種類の文字・電波の強さ・届いた回数・最後に届いてからの秒数・データの 16進
  *    前の値から変わったバイトは、色を付ける（3秒で消える）
  *    「自分のセンサーにする」で、その機器を登録する。近くの家の SwitchBot の機器も、同じ形の電波を流しているため
+ *    人感センサーPro（WoPresence）なら、読み解いた状態（検知中か・この状態になって何秒か）も出す
  * 3. 変わった時刻の履歴（新しい順に 30件）。センサーの前で手を振ったあと、ここに出るかを見る
  *
  * 受け取ったデータは、画面に出すだけで、保存も送信もしない。登録した機器の番号だけを、端末の中に覚える（ownSensor.ts）。
  * MAC アドレスは、末尾の 2つ以外を伏せる。
  */
 import { useEffect, useRef, useState } from 'react'
-import { type AdvertChange, type AdvertSnapshot, changeLine, diffSnapshot, firstSeen, keepName, looksLikeSwitchBot, switchBotTypeChar, toHex } from '../../core/bleAdvert.ts'
+import { type AdvertChange, type AdvertSnapshot, changeLine, diffSnapshot, firstSeen, keepName, looksLikeSwitchBot, readPresence, switchBotTypeChar, toHex } from '../../core/bleAdvert.ts'
 import { bleAvailability, startBleScan, stopBleScan } from '../../sensors/bleScan.ts'
 import { loadOwnSensor, saveOwnSensor } from '../../sensors/ownSensor.ts'
 import { copyText } from '../common/copyText.ts'
@@ -49,6 +50,18 @@ interface View {
 function maskId(id: string): string {
   const parts = id.split(':')
   return parts.length === 6 ? `**:**:**:**:${parts[4]}:${parts[5]}` : id.slice(-5)
+}
+
+/** 人感センサーPro の状態の1行。ほかの機種なら何も出さない */
+function PresenceLine({ name, snapshot }: { name: string | null; snapshot: AdvertSnapshot }) {
+  const p = readPresence(name, snapshot.fields)
+  if (p === null) return null
+  return (
+    <div className={p.detected ? 'ble-presence on' : 'ble-presence'}>
+      {p.detected ? '人を検知中' : '人はいない'}　この状態になって {p.secondsSinceChange}秒　変わった回数 {p.changeCount}　11バイト目 0x
+      {p.unknown11.toString(16).padStart(2, '0')}
+    </div>
+  )
 }
 
 export function BleView() {
@@ -180,6 +193,8 @@ export function BleView() {
               </button>
             )}
           </div>
+          {/* 人感センサーPro なら、読み解いた状態を出す（実機から読んだ仮説。bleAdvert.ts の readPresence） */}
+          <PresenceLine name={d.name} snapshot={d.last} />
           {d.last.fields.length === 0 && <div className="note">データなし</div>}
           {d.last.fields.map((f) => {
             const change = d.lastChange[f.key]

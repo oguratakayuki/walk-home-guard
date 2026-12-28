@@ -23,6 +23,7 @@ import {
   keepName,
   looksLikeSwitchBot,
   parseCompanyId,
+  readPresence,
   shortUuid,
   switchBotTypeChar,
   toFields,
@@ -99,5 +100,22 @@ describe('bleAdvert：履歴の行（コピーして PM が貼る形）', () => 
     assert.equal(changeLine({ t, key: field.key, changed: [9], hex: toHex(field) }, 'WoPresence'), '15:19:07 WoPresence メーカー 0x0969：9 → ** ** ** ** ** ** 39 cc 00 42 00 84')
     const [first] = firstSeen({ t, name: 'WoPresence', rssi: -32, fields: [field] })
     assert.equal(changeLine(first, 'WoPresence'), '15:19:07 WoPresence メーカー 0x0969：（初め） → ** ** ** ** ** ** 39 cc 00 42 00 84')
+  })
+})
+
+describe('bleAdvert：人感センサーPro の状態（実機の受け取りから読んだ仮説）', () => {
+  // 2026-12-28 15:47:49 の実機の受け取り。手を振った直後に、検知の印が立ち、秒数が 0 に戻った
+  const before = toFields({ '2409': [...MAC, 0x3c, 0x8c, 0x05, 0x03, 0x00, 0x84] }, {})
+  const after = toFields({ '2409': [...MAC, 0x3d, 0xcc, 0x00, 0x00, 0x00, 0x84] }, {})
+
+  it('7バイト目の 0x40 の位で検知中かを、8・9バイト目で状態が変わってからの秒数を読む', () => {
+    assert.deepEqual(readPresence('WoPresence', before), { detected: false, secondsSinceChange: 0x0503, changeCount: 0x3c, unknown11: 0x84 })
+    assert.deepEqual(readPresence('WoPresence', after), { detected: true, secondsSinceChange: 0, changeCount: 0x3d, unknown11: 0x84 })
+  })
+
+  it('WoPresence でない・データが短いときは読まない（ほかの機種は形が違う）', () => {
+    assert.equal(readPresence('WoHand', after), null)
+    assert.equal(readPresence(null, after), null)
+    assert.equal(readPresence('WoPresence', toFields({ '2409': [...MAC, 0x3d] }, {})), null)
   })
 })
