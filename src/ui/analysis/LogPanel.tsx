@@ -7,27 +7,9 @@
  */
 import { useState } from 'react'
 import type { ActivityLog } from '../../core/activityLog.ts'
+import { copyText } from '../common/copyText.ts'
 
 const MARKS = ['歩いている', '立っている', '座っている', '乗り物'] as const
-
-/** クリップボードに入れる。使えないとき（古いブラウザ・許可がない）は、隠した入力欄を使う昔の方法で試す */
-async function copyText(text: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(text)
-    return
-  } catch {
-    // 下の方法で試す
-  }
-  const area = document.createElement('textarea')
-  area.value = text
-  area.style.position = 'fixed'
-  area.style.opacity = '0'
-  document.body.append(area)
-  area.select()
-  const ok = document.execCommand('copy')
-  area.remove()
-  if (!ok) throw new Error('クリップボードに入れられませんでした')
-}
 
 export function LogPanel({ log, nowT }: { log: ActivityLog; nowT: number }) {
   const [message, setMessage] = useState('')

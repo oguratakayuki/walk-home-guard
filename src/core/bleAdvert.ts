@@ -130,3 +130,24 @@ export function diffSnapshot(prev: AdvertSnapshot | null, next: AdvertSnapshot):
     return changed.length === 0 ? [] : [{ t: next.t, key: field.key, changed, hex: toHex(field) }]
   })
 }
+
+/** 時刻を「時:分:秒」にする（端末の時刻で。例：15:19:17） */
+function clockTime(t: number): string {
+  const d = new Date(t)
+  // padStart(2, '0') は、Ruby の format('%02d', n)
+  return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, '0')).join(':')
+}
+
+/**
+ * 履歴の1行（画面とコピーで同じ形）。changed が空なら、受け取り始めの値（前回と比べるため）。
+ * 例：'15:19:17 WoPresence メーカー 0x0969：9 → ** ** ** ** ** ** 39 cc 00 42 00 84'
+ */
+export function changeLine(change: AdvertChange, label: string): string {
+  const where = change.changed.length === 0 ? '（初め）' : change.changed.join('・')
+  return `${clockTime(change.t)} ${label} ${change.key}：${where} → ${change.hex}`
+}
+
+/** 受け取り始めの値を、変化の形にする（changed は空）。履歴の最初に入れて、前回の値と比べられるようにする */
+export function firstSeen(snapshot: AdvertSnapshot): AdvertChange[] {
+  return snapshot.fields.map((field) => ({ t: snapshot.t, key: field.key, changed: [], hex: toHex(field) }))
+}

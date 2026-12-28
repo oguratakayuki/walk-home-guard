@@ -12,9 +12,10 @@
  * MAC アドレスは、末尾の 2つ以外を伏せる。
  */
 import { useEffect, useRef, useState } from 'react'
-import { type AdvertChange, type AdvertSnapshot, diffSnapshot, keepName, looksLikeSwitchBot, switchBotTypeChar, toHex } from '../../core/bleAdvert.ts'
+import { type AdvertChange, type AdvertSnapshot, changeLine, diffSnapshot, firstSeen, keepName, looksLikeSwitchBot, switchBotTypeChar, toHex } from '../../core/bleAdvert.ts'
 import { bleAvailability, startBleScan, stopBleScan } from '../../sensors/bleScan.ts'
 import { loadOwnSensor, saveOwnSensor } from '../../sensors/ownSensor.ts'
+import { copyText } from '../common/copyText.ts'
 
 /** 機器ごとに覚えておくこと */
 interface DeviceState {
@@ -28,8 +29,10 @@ interface DeviceState {
 
 /** 変わったバイトに色を付けておく時間（ミリ秒） */
 const HIGHLIGHT_MS = 3000
-/** 履歴に残す件数 */
-const HISTORY = 30
+/** 履歴に残す件数（コピーで渡す分）。1件は 100字ほどなので、500件で 50KB ほど */
+const HISTORY = 500
+/** 画面に出す履歴の件数。全部は「履歴をコピー」で渡す */
+const HISTORY_SHOWN = 30
 /** 画面を描き直す間隔（ミリ秒）。電波は 1秒に何回も届くので、届くたびには描き直さない */
 const RENDER_MS = 500
 
@@ -80,9 +83,10 @@ export function BleView() {
     try {
       await startBleScan((deviceId, snapshot) => {
         const prev = devices.current.get(deviceId)
-        const changes = diffSnapshot(prev?.last ?? null, snapshot)
+        // 初めて届いた機器は、その値を「（初め）」として履歴に入れる（前回の受け取りと比べるため）
+        const changes = prev === undefined ? firstSeen(snapshot) : diffSnapshot(prev.last, snapshot)
         const lastChange = { ...prev?.lastChange }
-        for (const c of changes) lastChange[c.key] = { t: c.t, changed: c.changed }
+        for (const c of changes) if (c.changed.length > 0) lastChange[c.key] = { t: c.t, changed: c.changed }
         const name = keepName(prev?.name ?? null, snapshot.name)
         devices.current.set(deviceId, { last: snapshot, name, count: (prev?.count ?? 0) + 1, lastChange })
         if (changes.length > 0) {
@@ -93,6 +97,17 @@ export function BleView() {
     } catch (e) {
       // 権限を断った・Bluetooth が切れている、など
       setError(e instanceof Error ? e.message : String(e))
+    }
+  }
+
+  const [copied, setCopied] = useState('')
+  /** 出している機器の履歴を、古い順にクリップボードに入れる（貼って、Claude に読んでもらうため） */
+  const copyHistory = async (lines: string[]) => {
+    try {
+      await copyText(lines.toReversed().join('\n'))
+      setCopied(`${lines.length}行をコピーしました`)
+    } catch (e) {
+      setCopied(e instanceof Error ? e.message : String(e))
     }
   }
 
@@ -116,6 +131,7 @@ export function BleView() {
     .toSorted(([, a], [, b]) => b.last.rssi - a.last.rssi)
   // 履歴も、カードに出ている機器の分だけ
   const shownHistory = view.history.filter((h) => shown.some(([id]) => id === h.deviceId))
+  const historyLines = shownHistory.map((h) => changeLine(h, h.name ?? maskId(h.deviceId)))
 
   return (
     <section>
@@ -186,15 +202,22 @@ export function BleView() {
       ))}
 
       <h2>変わった時刻（新しい順）</h2>
-      <p className="note">「：」のあとの数字は、変わったバイトの位置です（先頭を 0 と数えます）。</p>
+      <p className="note">
+        「：」のあとの数字は、変わったバイトの位置です（先頭を 0 と数えます）。「（初め）」は、受け取りを始めたときの値です。画面には新しい
+        {HISTORY_SHOWN}件を出し、コピーでは {HISTORY}件まで渡します。
+      </p>
+      <div className="controls">
+        <button type="button" disabled={historyLines.length === 0} onClick={() => void copyHistory(historyLines)}>
+          履歴をコピー（{historyLines.length}行）
+        </button>
+        {copied && <span className="note">{copied}</span>}
+      </div>
       {shownHistory.length === 0 ? (
         <p className="note">まだありません。センサーの前で手を振ってみてください。</p>
       ) : (
         <ul className="ble-history">
-          {shownHistory.map((h, i) => (
-            <li key={i}>
-              {new Date(h.t).toLocaleTimeString('ja-JP')} {h.name ?? maskId(h.deviceId)} {h.key}：{h.changed.join('・')} → {h.hex}
-            </li>
+          {historyLines.slice(0, HISTORY_SHOWN).map((line, i) => (
+            <li key={i}>{line}</li>
           ))}
         </ul>
       )}

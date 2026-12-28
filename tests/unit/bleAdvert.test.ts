@@ -17,7 +17,9 @@ import { describe, it } from 'node:test'
 import {
   type AdvertSnapshot,
   changedIndices,
+  changeLine,
   diffSnapshot,
+  firstSeen,
   keepName,
   looksLikeSwitchBot,
   parseCompanyId,
@@ -87,5 +89,15 @@ describe('bleAdvert：変わった場所', () => {
     assert.deepEqual(diffSnapshot(null, snap(0, [0x00, 0x10])), [])
     assert.deepEqual(diffSnapshot(snap(0, [0x00, 0x10]), snap(1, [0x00, 0x10])), [])
     assert.deepEqual(diffSnapshot(snap(0, [0x00, 0x10]), snap(2, [0x40, 0x10])), [{ t: 2, key: 'メーカー 0x0969', changed: [6], hex: '** ** ** ** ** ** 40 10' }])
+  })
+})
+
+describe('bleAdvert：履歴の行（コピーして PM が貼る形）', () => {
+  it('時刻・名前・データの名前・変わった位置・16進を1行にする。受け取り始めは「（初め）」', () => {
+    const t = new Date(2026, 11, 28, 15, 19, 7).getTime()
+    const field = toFields({ '2409': [...MAC, 0x39, 0xcc, 0x00, 0x42, 0x00, 0x84] }, {})[0]
+    assert.equal(changeLine({ t, key: field.key, changed: [9], hex: toHex(field) }, 'WoPresence'), '15:19:07 WoPresence メーカー 0x0969：9 → ** ** ** ** ** ** 39 cc 00 42 00 84')
+    const [first] = firstSeen({ t, name: 'WoPresence', rssi: -32, fields: [field] })
+    assert.equal(changeLine(first, 'WoPresence'), '15:19:07 WoPresence メーカー 0x0969：（初め） → ** ** ** ** ** ** 39 cc 00 42 00 84')
   })
 })
