@@ -8,7 +8,7 @@
  * Android の権限（BLUETOOTH_SCAN など）は、プラグインの AndroidManifest.xml が足す。
  * neverForLocation は付けない。付けると、一部の機器がスキャンの結果から消えるため（プラグインの説明）。
  */
-import { BleClient, type ScanResult } from '@capacitor-community/bluetooth-le'
+import { BleClient, ScanMode, type ScanResult } from '@capacitor-community/bluetooth-le'
 import { Capacitor } from '@capacitor/core'
 import { type AdvertSnapshot, toFields } from '../core/bleAdvert.ts'
 
@@ -43,10 +43,12 @@ export function toSnapshot(result: ScanResult, t: number): { deviceId: string; s
 /**
  * スキャンを始める。届くたびに onResult が呼ばれる。止めるには stopBleScan を呼ぶ。
  * allowDuplicates：同じ機器から何度届いても渡す（状態が変わるのを見たいため。既定では2回目から捨てられる）
+ * scanMode：いちばんよく聞く設定にする。既定（BALANCED）では、70秒あまりで7回しか届かなかった（2026-12-28 の実機）。
+ *   電池を多く使うので、画面を開いている間だけ使う（Android も、アプリが裏に回ると LOW_POWER に落とす）
  */
 export async function startBleScan(onResult: (deviceId: string, snapshot: AdvertSnapshot) => void): Promise<void> {
   await BleClient.initialize()
-  await BleClient.requestLEScan({ allowDuplicates: true }, (result) => {
+  await BleClient.requestLEScan({ allowDuplicates: true, scanMode: ScanMode.SCAN_MODE_LOW_LATENCY }, (result) => {
     const { deviceId, snapshot } = toSnapshot(result, Date.now())
     onResult(deviceId, snapshot)
   })

@@ -155,7 +155,8 @@ export function BleView() {
         <div key={id} className={id === ownSensor ? 'ble-device own' : 'ble-device'}>
           <div className="ble-title">
             {id === ownSensor && '★ 自分のセンサー　'}
-            <strong>{d.name ?? '（名前なし）'}</strong> {maskId(id)}　種類 {switchBotTypeChar(d.last.fields) ?? '—'}　電波 {d.last.rssi} dBm
+            <strong>{d.name ?? '（名前なし）'}</strong> {maskId(id)}　種類 {switchBotTypeChar(d.last.fields) ?? '—'}　電波 {d.last.rssi} dBm{/* JSX は改行の前後の空白を落とすので、区切りは文字列で書く */}
+            {'　'}
             {d.count}回　{((now - d.last.t) / 1000).toFixed(1)}秒前
             {id !== ownSensor && (
               <button type="button" onClick={() => register(id)}>
