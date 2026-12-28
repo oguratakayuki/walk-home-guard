@@ -180,8 +180,10 @@ export class DetectionPipeline {
     const activity = reviewActivity(rawActivity, motion, transport, this.reviewOptions)
     // 「普段の状態」は、歩いている間だけ覚える（走る・止まる・乗り物の中は覚えない。#56）。手に持って腕を振る歩きも覚える
     const anomaly = this.scorer.push(audio.t, x, activity === 'walk')
-    // 結果は alert.gated に残る
-    const alert = this.machine.push(anomaly, this.risePolicy.push(motion.t, activity, transport), this.handling.isHandling(audio.t))
+    // もみ合いらしい動きを「歩く」に見直したら、その動きの外れは腕振りで説明できる。Lv.2 の「動き」に数えない（#102）
+    const motionExplained = rawActivity === 'struggle' && activity === 'walk'
+    // 上げてよいかの結果は alert.gated に残る
+    const alert = this.machine.push(anomaly, this.risePolicy.push(motion.t, activity, transport), this.handling.isHandling(audio.t), motionExplained)
     return [{ t: audio.t, audio, motion, x, activity, rawActivity, transport, anomaly, alert }]
   }
 }

@@ -10,6 +10,8 @@
  * - 歩いて移動していない間（riseAllowed が false）は上げない。下がる・解除はできる（#56）
  * - Lv.2 の「動き」は、傾きの変化を除いたまとまりで見る（#113）。傾きだけが外れても Lv.1 止まり
  * - Lv.2 の「音」は、大きさと急な変化だけのまとまりで見る（#120）。高い音の割合だけが外れても Lv.1 止まり
+ * - 腕を振って歩いていると見直したら（motionExplained）、それまでの動きの超えを Lv.2 に数えない（#102）。
+ *   見直しが終われば、新しい動きの超えはまた数える（そのあとにつかまれても見逃さない）
  *
  * 単体テスト：異常スコア（AnomalyResult）を手で作って渡し、状態の移り方だけを確かめる。
  * 合成シナリオ（走り出す＋叫び声・クラクションなど）でのレベルの動きは、結合テスト
@@ -309,5 +311,35 @@ describe('AlertLevelMachine：Lv.2 の音は、大きさと急な変化だけで
 
   it("audioGroup に 'audio' を渡せば、高い音の割合だけでも Lv.2（#120 より前の決まり）", () => {
     assert.equal(maxLevel(runAudio(new AlertLevelMachine({ audioGroup: 'audio' }), false)), 2)
+  })
+})
+
+describe('AlertLevelMachine：腕を振って歩いていると見直したら、動きの超えを Lv.2 に数えない（#102）', () => {
+  // 実機 2026-12-23 の場面：歩き出してスマホを振り始め（動きが超える）、直後に大きな音（音も超える）。
+  // 1秒後に「腕を振って歩いている」と見直された（motionExplained）。
+  type Step = [number, boolean, boolean, boolean] // [倍率, 音, 動き, 腕振りと見直したか]
+  function runSteps(steps: Step[]): AlertState[] {
+    const machine = new AlertLevelMachine()
+    for (let i = 0; i < 5; i++) machine.push(score(60 + i * 0.5, 0.2))
+    return steps.map(([ratio, audio, motion, explained], i) => machine.push(score(62.5 + i * 0.5, ratio, audio, motion), true, false, explained))
+  }
+  const swingStart: Step[] = [
+    [50, false, true, false], // 振り始め：まだ見直していない
+    [50, true, true, false], // 大きな音が重なる
+  ]
+
+  it('見直したあとは、直前の動きの超えも数えず、Lv.2 にしない。Lv.1 にはなる', () => {
+    const states = runSteps([...swingStart, ...repeat(10, [50, true, true, true] as Step)])
+    assert.equal(maxLevel(states), 1)
+  })
+
+  it('見直さなければ、同じ並びで Lv.2（#102 より前の振る舞い。つかまれた場面と同じ）', () => {
+    const states = runSteps([...swingStart, ...repeat(10, [50, true, true, false] as Step)])
+    assert.equal(maxLevel(states), 2)
+  })
+
+  it('見直しが終わってから、音と動きが両方超えれば Lv.2（腕振りのあとにつかまれても見逃さない）', () => {
+    const states = runSteps([...swingStart, ...repeat(6, [50, true, true, true] as Step), ...repeat(6, [50, true, true, false] as Step)])
+    assert.equal(states.at(-1)!.level, 2)
   })
 })

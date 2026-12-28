@@ -163,6 +163,17 @@ export const SCENARIOS = {
     { durationSec: 120, gait: 'swingWalk', sound: 'street', speedKmh: 4.5 },
   ],
   /**
+   * 腕を振って歩き出した 3秒後に、大きな声が 1.5秒（#102。実機 2026-12-23 で、歩き出してスマホを振った直後に大きな音が入った）。
+   * 振り始めは、腕振りがまだ普段の状態に入っていないので、動きが外れる。音と重なっても、腕を振って歩いていると見直したら
+   * Lv.2 にせず、Lv.1 止まりにしてほしい
+   */
+  swingWalkThenLoud: [
+    { durationSec: 70, gait: 'walk', sound: 'street', speedKmh: 4.5 },
+    { durationSec: 3, gait: 'swingWalk', sound: 'street', speedKmh: 4.5 },
+    { durationSec: 1.5, gait: 'swingWalk', sound: 'scream', speedKmh: 4.5 },
+    { durationSec: 25, gait: 'swingWalk', sound: 'street', speedKmh: 4.5 },
+  ],
+  /**
    * 歩いている途中に、つかまれてもみ合い、叫ぶ。GPS の速さは、歩く速さのまま残る（速さは遅れて届くため。#120）。
    * 回転は不規則なので、見直しで「歩く」にせず、今までどおり Lv.2 まで上がってほしい
    */

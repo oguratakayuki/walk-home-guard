@@ -22,6 +22,7 @@ export const SCENARIO_LABELS: Record<ScenarioName, { title: string; expect: stri
   switchHolding: { title: '手 → ポケット → 手 → ポケットと持ち替えて歩く', expect: '初めての持ち替えで Lv.1 が約45秒。Lv.2 にはならない' },
   swingWalk: { title: '手に持って腕を振って歩く（70秒〜、位置の速さつき）', expect: 'もみ合いにせず「歩く」。持ち替えの Lv.1 のあと Lv.0 に戻る' },
   grabbedAfterStop: { title: '立ち止まったところをつかまれ、叫ぶ', expect: 'Lv.2 まで上がる' },
+  swingWalkThenLoud: { title: '腕を振って歩き出した直後に、大きな声（位置の速さつき）', expect: 'Lv.1 止まり。Lv.2 にしない' },
   grabbedWhileWalking: { title: '歩いている途中でつかまれ、叫ぶ（速さは歩く速さのまま）', expect: 'Lv.2 まで上がる' },
   silentStruggle: { title: '立ち止まったところを、声を出さずにもみ合う', expect: 'Lv.1 以上（見逃さない）' },
 }

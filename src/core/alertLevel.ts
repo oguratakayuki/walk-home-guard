@@ -17,6 +17,8 @@
  *   同時に布や手がマイクにこすれる高い音が出て、それだけで Lv.2 になったため（実機 2026-12-23）。Lv.1（全体のスコア）には残す
  * - Lv.2 の「音」は、音の大きさと急な変化だけで見る（#120）。スマホをポケットから出すと、高い音の割合だけが外れ、
  *   揺れと重なって Lv.2 になったため（実機 2026-12-25 の電車の中・12-27 の歩いている途中）。Lv.1（全体のスコア）には残す
+ * - 腕を振って歩いていると見直したら（activityReview.ts）、それまでの「動きが超えた」を Lv.2 に数えない（#102）。
+ *   歩き出してスマホを振り始めた直後に大きな音が重なり、Lv.2 が 21秒出たため（実機 2026-12-23）。Lv.1（全体のスコア）には残す
  */
 import type { AnomalyResult } from './anomaly.ts'
 import { AUDIO_LOUD } from './featureVector.ts'
@@ -161,8 +163,13 @@ export class AlertLevelMachine {
    * riseAllowed が false の間は、上げない（下げる・解除はできる）。歩いて移動していない間に使う（risePolicy.ts）
    * handling が true の間（スマホを操作中。handling.ts）は、Lv.2 の「動きが超えたか」を、傾きの変化を除いたまとまりで見る（#103）。
    * 手に取ると傾きの変化だけが大きく外れ、近くの音と重なって Lv.2 になったため。全体のスコア（Lv.1）は変えない
+   *
+   * motionExplained が true の間（もみ合いらしい動きを、腕を振って歩いていると見直した。activityReview.ts）は、
+   * 動きの外れを腕振りで説明できるので、Lv.2 の「動きが超えた」を数えない（#102）。それまでに覚えた時刻も消す。
+   * 見直しに使う回転のくり返しは直近 4秒の回転から求めるので、見直した時点で、その前の数秒も腕振りだったと分かるため。
+   * 全体のスコア（Lv.1）は変えない
    */
-  push(result: AnomalyResult, riseAllowed = true, handling = false): AlertState {
+  push(result: AnomalyResult, riseAllowed = true, handling = false, motionExplained = false): AlertState {
     const t = result.t
     const previous = this.level
     this.gated = !riseAllowed
@@ -173,14 +180,19 @@ export class AlertLevelMachine {
     const logRatio = Math.min(MAX_LOG_RATIO, Math.max(MIN_LOG_RATIO, Math.log10(result.d2 / result.threshold)))
     this.smoothed = this.smoothed === null ? logRatio : this.smoothed + this.alpha * (logRatio - this.smoothed)
 
-    // 2. 音・動きが、それぞれの閾値を超えた時刻を覚える
+    // 2. 音・動きが、それぞれの閾値を超えた時刻を覚える。腕振りで説明できる動きは、覚えた時刻ごと消す（#102）
     // find は Ruby の find / detect。見つからなければ undefined
     const audio = result.groups.find((g) => g.name === this.audioGroup)
     const motion = result.groups.find((g) => g.name === this.motionGroup)
     const motionWithoutTilt = result.groups.find((g) => g.name === this.handlingMotionGroup)
     if (audio && audio.d2 > audio.threshold) this.lastAudioOver = t
-    if (motion && motion.d2 > motion.threshold) this.lastMotionOver = t
-    if (motionWithoutTilt && motionWithoutTilt.d2 > motionWithoutTilt.threshold) this.lastMotionWithoutTiltOver = t
+    if (motionExplained) {
+      this.lastMotionOver = -Infinity
+      this.lastMotionWithoutTiltOver = -Infinity
+    } else {
+      if (motion && motion.d2 > motion.threshold) this.lastMotionOver = t
+      if (motionWithoutTilt && motionWithoutTilt.d2 > motionWithoutTilt.threshold) this.lastMotionWithoutTiltOver = t
+    }
     const audioRecent = t - this.lastAudioOver <= this.bothWindowSec
     const motionRecent = this.motionRecent(t)
 
