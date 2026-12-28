@@ -1,0 +1,63 @@
+{
+  "sources": [
+    {
+      "id": "fukuoka-police-crime",
+      "name": "福岡県 犯罪オープンデータ（福岡県警察）",
+      "years": [
+        2018,
+        2019,
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025
+      ],
+      "url": "https://data.bodik.jp/dataset/400009_hanzair_r7",
+      "license": "CC BY",
+      "fetchedAt": "2026-12-28",
+      "datasets": [
+        {
+          "year": 2018,
+          "url": "https://data.bodik.jp/dataset/400009_hanzai",
+          "license": "Creative Commons Attribution"
+        },
+        {
+          "year": 2019,
+          "url": "https://data.bodik.jp/dataset/400009_hanzai_r1",
+          "license": "Creative Commons Attribution"
+        },
+        {
+          "year": 2020,
+          "url": "https://data.bodik.jp/dataset/400009_hanzair2",
+          "license": "Creative Commons Attribution"
+        },
+        {
+          "year": 2021,
+          "url": "https://data.bodik.jp/dataset/400009_hanzair3",
+          "license": "Creative Commons Attribution"
+        },
+        {
+          "year": 2022,
+          "url": "https://data.bodik.jp/dataset/400009_hanzair4",
+          "license": "Creative Commons Attribution"
+        },
+        {
+          "year": 2023,
+          "url": "https://data.bodik.jp/dataset/400009_hanzair5",
+          "license": "Creative Commons Attribution"
+        },
+        {
+          "year": 2024,
+          "url": "https://data.bodik.jp/dataset/400009_hanzair6",
+          "license": "Creative Commons Attribution"
+        },
+        {
+          "year": 2025,
+          "url": "https://data.bodik.jp/dataset/400009_hanzair_r7",
+          "license": "Creative Commons Attribution 4.0 International"
+        }
+      ]
+    }
+  ]
+}

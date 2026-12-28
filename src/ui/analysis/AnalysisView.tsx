@@ -21,6 +21,7 @@ import { TimeChart } from './TimeChart.tsx'
 import { TickDetail } from './TickDetail.tsx'
 import { FEATURE_LABELS, labelTitle, SCENARIO_LABELS } from './labels.ts'
 import { buildEvents, describeEvent, featureSeries, labelReactions, levelSeries, SCORE_LINES, SCORE_RANGE, scoreSeries } from './timeline.ts'
+import { CrimeStatsPanel } from './CrimeStatsPanel.tsx'
 import { DevicePanel } from './DevicePanel.tsx'
 import { LogPanel } from './LogPanel.tsx'
 import { transportChecks } from './transportCheck.ts'
@@ -280,6 +281,9 @@ export function AnalysisView({ opened }: { opened?: { name: string; recording: R
           </ol>
         </section>
       )}
+
+      {/* 場所と時間の情報（#149）。録音の再生とは別に、区を選んで見る */}
+      <CrimeStatsPanel />
     </div>
   )
 }

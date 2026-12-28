@@ -347,6 +347,26 @@ button:disabled {
   min-height: 48px;
 }
 
+/* 場所と時間の情報（#149）。手口が 7列あるので、狭い画面では横にずらして見る */
+.crime-table {
+  overflow-x: auto;
+}
+
+.crime-table td,
+.crime-table th {
+  white-space: nowrap;
+}
+
+.ratio {
+  color: #9fb0c3;
+  font-size: 0.75rem;
+}
+
+.ratio.high {
+  color: #ffb454;
+  font-weight: bold;
+}
+
 /* BLE（#37、開発用）：届いた機器のカードと、変わったバイトの色 */
 .ble-device {
   border: 1px solid #ccc;
