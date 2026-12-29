@@ -8,6 +8,7 @@
  * - スプリントの数字は、終わった Issue だけを足し、スプリント・イベントの Issue は除く。値がなければ 0 ではなく null
  * - 前のスプリントは、終わったかどうかでなく開始日で選ぶ（最終日のプランニングでも、前のスプリントが出る）
  * - 見積もりと人なら(h) の差は倍率で並べる（0.5倍と 2倍は同じだけずれた、とみなす）
+ * - 重なりを除いた PM の実績があれば表に出し、「実績 ÷ 使えた時間」もその値で割る（#144）
  *
  * gh を呼ぶ部分（sprint-status.ts・board.ts）は、外の状態に依存するのでテストしない（daily.test.ts と同じ）。
  */
@@ -67,8 +68,16 @@ describe('sprintNumbers：スプリントの数字', () => {
 
   it('表では、分からない値を「—」にし、比を小数 2桁で出す', () => {
     const table = velocityTable([sprintNumbers(S1, items, [daily('2026-12-23', '2h')], [89]), sprintNumbers(S2, [], [])])
-    assert.match(table, /\| Sprint 1 \| 2 \| 1 \| 5h \| 5\.5h \| 1\.5h \| 2h（1日） \| 0\.75 \| 1\.1 \|/)
-    assert.match(table, /\| Sprint 2 \| 0 \| 0 \| — \| — \| — \| — \| — \| — \|/)
+    assert.match(table, /\| Sprint 1 \| 2 \| 1 \| 5h \| 5\.5h \| 1\.5h \| — \| 2h（1日） \| 0\.75 \| 1\.1 \|/)
+    assert.match(table, /\| Sprint 2 \| 0 \| 0 \| — \| — \| — \| — \| — \| — \| — \|/)
+  })
+
+  it('重なりを除いた PM の実績があれば、かっこに 30分で切った間を添えて出し、使えた時間をその値で割る（#144）', () => {
+    // Issue ごとの和 1.5h のうち、同じ時間に進めた 0.5h が重なっていた。重なりなしは 1h、うち 30分で切った間 0.5h
+    const hour = 3_600_000
+    const n = sprintNumbers(S1, items, [daily('2026-12-23', '2h')], [89], { totalMs: hour, cappedMs: hour / 2 })
+    assert.deepEqual([n.pmUnionH, n.pmCappedH], [1, 0.5])
+    assert.match(velocityTable([n]), /\| 1\.5h \| 1h（0\.5h） \| 2h（1日） \| 0\.5 \|/)
   })
 })
 

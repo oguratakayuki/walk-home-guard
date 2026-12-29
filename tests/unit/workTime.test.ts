@@ -8,11 +8,23 @@
  *       - 会話の記録の行のうち、PM が打った発言と Claude の返答だけを数える（ツールの結果・hook の知らせは数えない）
  * 何のために：ボードの「実績(h)」「AI の作業時間(h)」を、記事・見積もりの較正の元データにするため。
  *            定義がぶれると、Issue どうしで比べられなくなる。
- * 何を担保するか：record-work-time.ts がボードに入れる値は、この計算で決まる。
+ *       - スプリントの PM の実績は、Issue どうしの重なりを除いて足す（#144）
+ * 何を担保するか：record-work-time.ts がボードに入れる値と、sprint-status.ts が出すスプリントの合計は、この計算で決まる。
  */
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { HUMAN_PER_AI, parseTranscriptLine, summarizeWorkTime, type TranscriptEvent, toHours, toHumanHours } from '../../scripts/pm/workTime.ts'
+import {
+  HUMAN_PER_AI,
+  type PmGap,
+  parseTranscriptLine,
+  pmGaps,
+  sprintPmTime,
+  summarizeWorkTime,
+  type TranscriptEvent,
+  toHours,
+  toHumanHours,
+  unionPmTime,
+} from '../../scripts/pm/workTime.ts'
 
 /** 分をミリ秒にする（テストの時刻を「着手から何分」で書くため） */
 const min = (m: number) => m * 60 * 1000
@@ -110,5 +122,71 @@ describe('toHumanHours：AI の作業時間を「人なら」に直す（#85 案
 
   it('係数を渡せば、その値で直す（係数を見直したときに、過去の Issue を入れ直すため）', () => {
     assert.equal(toHumanHours(min(15), 10), 2.5)
+  })
+})
+
+describe('pmGaps：PM の対応時間の間を、時刻の区間で並べる（#144）', () => {
+  it('足すと summarizeWorkTime の PM の対応時間になる。30分で切った間には印が付く', () => {
+    const events = [human(0), ai(10), human(15), ai(20), human(20 + 66), ai(90)]
+    const gaps = pmGaps(events, 0, min(100))
+    assert.deepEqual(gaps, [
+      { start: min(10), end: min(15), capped: false },
+      { start: min(20), end: min(50), capped: true },
+    ])
+    const total = gaps.reduce((sum, g) => sum + g.end - g.start, 0)
+    assert.equal(total, summarizeWorkTime(events, 0, min(100)).pmMs)
+  })
+})
+
+describe('unionPmTime：Issue どうしの重なりを除く（#144）', () => {
+  // Sprint 1 で実績が デイリーの答えの 3倍になった理由の1つ。#129 と #130 を同じ時間に進め、同じ間を両方で数えた
+  const gap = (s: number, e: number, capped = false): PmGap => ({ start: min(s), end: min(e), capped })
+
+  it('2つの Issue に同じ間が入っていたら、1回だけ数える', () => {
+    const issueA = [gap(10, 20), gap(30, 60, true)]
+    const issueB = [gap(30, 60, true), gap(70, 75)]
+    assert.deepEqual(unionPmTime([...issueA, ...issueB]), { totalMs: min(10 + 30 + 5), cappedMs: min(30) })
+  })
+
+  it('期間の端で切られた同じ間の一部どうしも、重なりとして除く', () => {
+    // A は 40分にマージ（間の 30〜40分だけ）、B は 30分に着手（間の 30〜60分）
+    assert.deepEqual(unionPmTime([gap(30, 40, true), gap(30, 60, true)]), { totalMs: min(30), cappedMs: min(30) })
+  })
+
+  it('重ならない間は、そのまま足す。並びが前後していてもよい', () => {
+    assert.deepEqual(unionPmTime([gap(50, 55), gap(0, 5)]), { totalMs: min(10), cappedMs: 0 })
+  })
+})
+
+describe('sprintPmTime：スプリントの PM の実績（#144）', () => {
+  const gap = (s: number, e: number, capped = false): PmGap => ({ start: min(s), end: min(e), capped })
+  const hours = (m: number) => m / 60
+
+  it('重なりを除き、ボードの値が会話の記録より多い分（手で足した時間）は足す', () => {
+    // #162 は、会話の外での注文の 15分を、PM が手で足した
+    const result = sprintPmTime([
+      { gaps: [gap(0, 30)], actualH: hours(30) },
+      { gaps: [gap(0, 30)], actualH: hours(30 + 15) },
+    ])
+    assert.equal(result?.totalMs, min(30 + 15))
+  })
+
+  it('着手のコメントがなく期間が分からない Issue は、ボードの値をそのまま足す（重なりは除けない）', () => {
+    const result = sprintPmTime([
+      { gaps: [gap(0, 30, true)], actualH: hours(30) },
+      { gaps: null, actualH: hours(20) },
+    ])
+    assert.deepEqual(result, { totalMs: min(50), cappedMs: min(30) })
+  })
+
+  it('実績(h) を記録した Issue が 1つもなければ null（Sprint 0 は記録していなかった）。記録のない Issue の間は数えない', () => {
+    assert.equal(sprintPmTime([{ gaps: [gap(0, 30)], actualH: null }]), null)
+    assert.equal(sprintPmTime([]), null)
+  })
+
+  it('ボードの値の丸め（小数2桁）による小さな差は、足さない', () => {
+    // 7分は 0.1166…h。ボードには 0.12h（7.2分）と入る
+    const result = sprintPmTime([{ gaps: [gap(0, 7)], actualH: 0.12 }])
+    assert.equal(result?.totalMs, min(7))
   })
 })

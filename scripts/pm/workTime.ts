@@ -82,8 +82,6 @@ export function summarizeWorkTime(events: readonly TranscriptEvent[], from: numb
   // [...events] で写してから並べる（sort は元の配列を並べ替えてしまうため）。Ruby の events.sort_by(&:t)
   const inRange = [...events].filter((e) => e.t >= from && e.t <= to).sort((a, b) => a.t - b.t)
   let aiMs = 0
-  let pmMs = 0
-  let cappedGaps = 0
   // 今の発言の時刻と、それへの最後の返答の時刻。
   // AI は、PM の発言を受けてから「着手」のコメントを書くので、最初の作業は着手の時刻から数える（#77）
   let promptAt: number | null = from
@@ -99,19 +97,82 @@ export function summarizeWorkTime(events: readonly TranscriptEvent[], from: numb
       if (promptAt !== null) lastReplyAt = e.t
       continue
     }
-    // PM の発言：前の作業を締め、返答が終わってからこの発言までを、PM の対応時間に足す
+    // PM の発言：前の作業を締める（PM の対応時間は、下の pmGaps で数える）
     closeTurn()
-    if (lastReplyAt !== null) {
-      const gap = e.t - lastReplyAt
-      // 上限で切って数える。Ruby の [gap, idle_ms].min
-      pmMs += Math.min(gap, idleMs)
-      if (gap > idleMs) cappedGaps += 1
-    }
     promptAt = e.t
     lastReplyAt = null
   }
   closeTurn()
-  return { aiMs, pmMs, leadMs: to - from, cappedGaps }
+  const gaps = pmGaps(inRange, from, to, idleMs)
+  // reduce で足し合わせる。Ruby の gaps.sum { _1.end - _1.start }
+  const pmMs = gaps.reduce((sum, g) => sum + (g.end - g.start), 0)
+  return { aiMs, pmMs, leadMs: to - from, cappedGaps: gaps.filter((g) => g.capped).length }
+}
+
+/**
+ * PM の対応時間の1つの間。Claude の返答が終わってから、PM が次に発言するまで。
+ * end は、上限（30分）で切ったあとの終わり。capped は、上限で切ったか（本当の間は 30分より長い）
+ */
+export interface PmGap {
+  start: number
+  end: number
+  capped: boolean
+}
+
+/**
+ * 着手（from）からマージ（to）までの、PM の対応時間の間を並べる。足すと summarizeWorkTime の pmMs になる。
+ * 間を時刻の区間で返すのは、Issue どうしの重なりを除くため（#144。スプリントの合計は unionPmTime）
+ */
+export function pmGaps(events: readonly TranscriptEvent[], from: number, to: number, idleMs = DEFAULT_IDLE_MS): PmGap[] {
+  const inRange = [...events].filter((e) => e.t >= from && e.t <= to).sort((a, b) => a.t - b.t)
+  const gaps: PmGap[] = []
+  let lastReplyAt: number | null = null
+  for (const e of inRange) {
+    if (e.kind === 'assistant') {
+      lastReplyAt = e.t
+      continue
+    }
+    if (lastReplyAt !== null) {
+      const gap = e.t - lastReplyAt
+      // 上限で切って数える。Ruby の [gap, idle_ms].min
+      gaps.push({ start: lastReplyAt, end: lastReplyAt + Math.min(gap, idleMs), capped: gap > idleMs })
+    }
+    lastReplyAt = null
+  }
+  return gaps
+}
+
+/** 重なりを除いた PM の対応時間と、そのうち上限（30分）で切った間の分 */
+export interface PmTimeUnion {
+  totalMs: number
+  cappedMs: number
+}
+
+/**
+ * いくつかの Issue の間を合わせて、重なりを除いた PM の対応時間を求める（#144）。
+ *
+ * Issue ごとの実績(h) は、Issue の期間（着手〜マージ）の中の間を足す。
+ * 2つの Issue を同じ時間に進めると、同じ間が両方に入る。そのため、Issue ごとの値の和は、PM が使った時間より多くなる
+ * （Sprint 1 では、26.88h のうち 3.78h が重なり）。
+ * 重なった区間は、同じ会話の同じ間から切り出したものなので、capped も同じになる
+ */
+export function unionPmTime(gaps: readonly PmGap[]): PmTimeUnion {
+  const sorted = [...gaps].sort((a, b) => a.start - b.start)
+  let totalMs = 0
+  let cappedMs = 0
+  // 始まりの順に見て、直前にまとめた区間と重なれば終わりを延ばし、離れていれば新しい区間にする。
+  // at(-1) は最後の要素（Ruby の last）。{ ...g } で写すのは、元の gaps を書き換えないため
+  const merged: PmGap[] = []
+  for (const g of sorted) {
+    const last = merged.at(-1)
+    if (last && g.start <= last.end) last.end = Math.max(last.end, g.end)
+    else merged.push({ ...g })
+  }
+  for (const g of merged) {
+    totalMs += g.end - g.start
+    if (g.capped) cappedMs += g.end - g.start
+  }
+  return { totalMs, cappedMs }
 }
 
 /** AI の作業時間（ミリ秒）を、人が作った場合の時間（時間。小数1桁）に直す */
@@ -122,4 +183,34 @@ export function toHumanHours(aiMs: number, factor = HUMAN_PER_AI): number {
 /** ミリ秒を時間に直し、小数2桁に丸める（ボードの数値に入れる形） */
 export function toHours(ms: number): number {
   return Math.round((ms / 3_600_000) * 100) / 100
+}
+
+/** スプリントの PM の実績を出すための、1つの Issue の材料 */
+export interface IssuePmTime {
+  /** 着手〜マージの間の、PM の対応時間の間。着手のコメントがなく、期間が分からなければ null */
+  gaps: PmGap[] | null
+  /** ボードの実績(h)。記録していなければ null */
+  actualH: number | null
+}
+
+/**
+ * スプリントの PM の実績を、Issue どうしの重なりを除いて求める（#144）。
+ *
+ * - 会話の記録の間は、unionPmTime で重なりを除く
+ * - ボードの実績(h) が、会話の記録から求めた値より多い分は、そのまま足す。
+ *   PM が手で足した時間（会話の外での注文・実機の確認）と、着手のコメントがなく --from で記録した Issue の分
+ *   （--from の時刻は残っていないので、期間が分からない）。これらの重なりは除けない
+ * - 実績(h) を記録した Issue が 1つもなければ null（「—」と出す）
+ */
+export function sprintPmTime(issues: readonly IssuePmTime[]): PmTimeUnion | null {
+  const recorded = issues.filter((i) => i.actualH !== null)
+  if (recorded.length === 0) return null
+  const union = unionPmTime(recorded.flatMap((i) => i.gaps ?? []))
+  const extraMs = recorded.reduce((sum, i) => {
+    const counted = (i.gaps ?? []).reduce((s, g) => s + (g.end - g.start), 0)
+    // ボードの値は小数2桁に丸めてあるので、丸めの差（36秒未満）は足さない
+    const extra = (i.actualH ?? 0) * 3_600_000 - counted
+    return sum + (extra > 36_000 ? extra : 0)
+  }, 0)
+  return { totalMs: union.totalMs + extraMs, cappedMs: union.cappedMs }
 }

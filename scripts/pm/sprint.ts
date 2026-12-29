@@ -5,9 +5,11 @@
  * 容量を決めるのに見る数字
  * - 終わった Issue の数と、見積もり(h)・人なら(h) の合計（AI の作業の量。ベロシティ）
  * - PM の実績(h) の合計（PM の時間を、どれだけ使ったか）
+ * - PM の実績の、Issue どうしの重なりを除いた合計と、そのうち 30分で切った間（#144。会話の記録から sprint-status.ts が求める）
  * - PM が使えた時間の合計（デイリーで聞いた「使える時間」）
  */
 import { addDays, type BoardItem, type Comment, DAILY_HEADING, type Iteration, sumHours } from './daily.ts'
+import { type PmTimeUnion, toHours } from './workTime.ts'
 
 /** 1つのスプリントの数字 */
 export interface SprintNumbers {
@@ -21,6 +23,12 @@ export interface SprintNumbers {
   humanH: number | null
   aiH: number | null
   actualH: number | null
+  /**
+   * 重なりを除いた PM の実績と、そのうち 30分で切った間（席を離れた時間も入りうる分）。会話の記録がなければ null。
+   * Issue ごとの実績(h) の和は、2つの Issue を同じ時間に進めると、同じ時間を2回数える（#144）
+   */
+  pmUnionH: number | null
+  pmCappedH: number | null
   /** デイリーで聞いた、PM が使えた時間の合計と、デイリーをした日数 */
   availableH: number
   dailyDays: number
@@ -56,7 +64,13 @@ export function availableHours(comments: Comment[], iteration: Iteration): { hou
  * スプリントの数字をまとめる。スプリントの Issue（type: sprint）とイベントの Issue は、作業ではないので数えない。
  * 時間はどれも「終わった Issue」の合計（終わらなかった Issue の見積もりは、次のスプリントの容量で数える）
  */
-export function sprintNumbers(iteration: Iteration, items: BoardItem[], comments: Comment[], excluded: number[] = []): SprintNumbers {
+export function sprintNumbers(
+  iteration: Iteration,
+  items: BoardItem[],
+  comments: Comment[],
+  excluded: number[] = [],
+  pmUnion: PmTimeUnion | null = null,
+): SprintNumbers {
   const mine = items.filter((item) => item.iteration === iteration.title && !excluded.includes(item.number))
   const done = mine.filter((item) => item.status === 'Done')
   const { hours, days } = availableHours(comments, iteration)
@@ -70,6 +84,9 @@ export function sprintNumbers(iteration: Iteration, items: BoardItem[], comments
     humanH: total('humanH'),
     aiH: total('aiH'),
     actualH: total('actualH'),
+    // 会話の記録がなければ null（「—」と出す）
+    pmUnionH: pmUnion ? toHours(pmUnion.totalMs) : null,
+    pmCappedH: pmUnion ? toHours(pmUnion.cappedMs) : null,
     availableH: hours,
     dailyDays: days,
   }
@@ -104,14 +121,16 @@ export function velocityTable(sprints: SprintNumbers[]): string {
       cell(s.estimateH, 'h'),
       cell(s.humanH, 'h'),
       cell(s.actualH, 'h'),
+      s.pmUnionH === null ? '—' : `${s.pmUnionH}h（${s.pmCappedH}h）`,
       s.dailyDays > 0 ? `${s.availableH}h（${s.dailyDays}日）` : '—',
-      cell(ratio(s.actualH, s.dailyDays > 0 ? s.availableH : null)),
+      // 重なりを除いた値があれば、そちらで割る（Issue ごとの和は、同じ時間を2回数えうるため）
+      cell(ratio(s.pmUnionH ?? s.actualH, s.dailyDays > 0 ? s.availableH : null)),
       cell(ratio(s.humanH, s.estimateH)),
     ].join(' | '),
   )
   return [
-    '| スプリント | 終わった | 終わらなかった | 見積もり | 人なら | PM の実績 | PM が使えた時間 | 実績 ÷ 使えた時間 | 人なら ÷ 見積もり |',
-    '|---|---|---|---|---|---|---|---|---|',
+    '| スプリント | 終わった | 終わらなかった | 見積もり | 人なら | PM の実績 | 重なりなし（うち 30分で切った間） | PM が使えた時間 | 実績 ÷ 使えた時間 | 人なら ÷ 見積もり |',
+    '|---|---|---|---|---|---|---|---|---|---|',
     ...rows.map((r) => `| ${r} |`),
   ].join('\n')
 }

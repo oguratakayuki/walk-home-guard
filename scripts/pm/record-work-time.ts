@@ -10,16 +10,13 @@
  *
  * - 着手：Issue の最初の「着手」で始まるコメントの時刻
  * - マージ：Issue が閉じた時刻（PR の Closes #n で、マージと同時に閉じる）
- * - 会話の記録：~/.claude/projects/<このリポジトリの場所を - でつないだ名前>/*.jsonl
+ * - 会話の記録：~/.claude/projects/<このリポジトリの場所を - でつないだ名前>/*.jsonl（読むのは transcripts.ts）
  *
  * 会話の中身は読み取るだけで、時刻と発言の種類のほかは使わない。出すのは時間の数値だけ。
  */
 import { execFileSync } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { homedir } from 'node:os'
-import { join } from 'node:path'
-import { repoRoot } from '../lib/repoRoot.ts'
-import { HUMAN_PER_AI, parseTranscriptLine, summarizeWorkTime, type TranscriptEvent, toHours, toHumanHours } from './workTime.ts'
+import { type IssueTimes, readEvents, startedAt } from './transcripts.ts'
+import { HUMAN_PER_AI, summarizeWorkTime, toHours, toHumanHours } from './workTime.ts'
 
 const OWNER = 'oguratakayuki'
 const PROJECT_NUMBER = '2'
@@ -35,34 +32,11 @@ function ghJson<T>(...args: string[]): T {
   return JSON.parse(gh(...args)) as T
 }
 
-/** このリポジトリの会話の記録があるディレクトリ。Claude Code は、場所の / や . を - に置き換えた名前で保存する */
-function transcriptDir(): string {
-  const cwd = repoRoot()
-  return join(homedir(), '.claude', 'projects', cwd.replace(/[^A-Za-z0-9]/g, '-'))
-}
-
-function readEvents(dir: string): TranscriptEvent[] {
-  if (!existsSync(dir)) throw new Error(`会話の記録が見つからない：${dir}`)
-  return readdirSync(dir)
-    .filter((name) => name.endsWith('.jsonl'))
-    .flatMap((name) => readFileSync(join(dir, name), 'utf8').split('\n'))
-    // flatMap で、null（数えない行）を除きながら並べる。Ruby の filter_map
-    .flatMap((line) => {
-      const e = parseTranscriptLine(line)
-      return e ? [e] : []
-    })
-}
-
-interface IssueTimes {
-  closedAt: string | null
-  comments: { body: string; createdAt: string }[]
-}
-
 function startOf(issue: IssueTimes, fromArg: string | undefined): number {
   if (fromArg) return Date.parse(fromArg)
-  const marker = issue.comments.find((c) => c.body.startsWith('着手'))
-  if (!marker) throw new Error('「着手」のコメントがない。--from <ISO 時刻> で着手の時刻を指定する')
-  return Date.parse(marker.createdAt)
+  const start = startedAt(issue)
+  if (start === null) throw new Error('「着手」のコメントがない。--from <ISO 時刻> で着手の時刻を指定する')
+  return start
 }
 
 /** ボードの、この Issue の行の ID と、項目の名前 → ID */
@@ -93,7 +67,7 @@ function main(argv: string[]): void {
   if (!issue.closedAt) throw new Error(`#${issueNumber} はまだ閉じていない（マージのあとに呼ぶ）`)
   const from = startOf(issue, fromArg)
   const to = Date.parse(issue.closedAt)
-  const time = summarizeWorkTime(readEvents(transcriptDir()), from, to)
+  const time = summarizeWorkTime(readEvents(), from, to)
   const values = { ai: toHours(time.aiMs), pm: toHours(time.pmMs), lead: toHours(time.leadMs), human: toHumanHours(time.aiMs) }
 
   console.log(`#${issueNumber}：${new Date(from).toISOString()} → ${issue.closedAt}`)
