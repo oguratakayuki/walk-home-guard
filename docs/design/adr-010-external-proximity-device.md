@@ -2,7 +2,7 @@
 
 | 項目 | 内容 |
 |---|---|
-| 状態 | 下書き（2026-12-29。PM の決定をもとに。PM が読んで採用にする） |
+| 状態 | 採用（2026-12-29、PM） |
 | 関連 | Epic：[#39](https://github.com/oguratakayuki/walk-home-guard/issues/39)・この ADR：[#38](https://github.com/oguratakayuki/walk-home-guard/issues/38)・ファームの土台：[#36](https://github.com/oguratakayuki/walk-home-guard/issues/36)・アプリの受け取り：[#163](https://github.com/oguratakayuki/walk-home-guard/issues/163)・比べる手順：[#164](https://github.com/oguratakayuki/walk-home-guard/issues/164)・[ADR-009](adr-009-proximity-sensor.md)（機種によらない形）・[ADR-003](adr-003-location-history.md)（記録モードの書き出し）・[ADR-002](adr-002-sensor-source.md)（入力の形） |
 
 ## 状況
