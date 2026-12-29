@@ -2,7 +2,7 @@
 
 | 項目 | 内容 |
 |---|---|
-| 状態 | 提案（2026-12-29） |
+| 状態 | 採用（2026-12-29、PM） |
 | 関連 | この ADR：[#174](https://github.com/oguratakayuki/walk-home-guard/issues/174)・Epic：[#57](https://github.com/oguratakayuki/walk-home-guard/issues/57)・ずれの求め方：[Spike #111](spike-111-route-deviation.md)・実装：[#175](https://github.com/oguratakayuki/walk-home-guard/issues/175)（登録）・[#176](https://github.com/oguratakayuki/walk-home-guard/issues/176)（区間と移動手段）・[#177](https://github.com/oguratakayuki/walk-home-guard/issues/177)（タイムラインと地図）・[#178](https://github.com/oguratakayuki/walk-home-guard/issues/178)（見守りでのずれ）・警戒レベルへの使い方：[#112](https://github.com/oguratakayuki/walk-home-guard/issues/112)（ADR-007）・[ADR-003](adr-003-location-history.md)（位置の扱い） |
 
 ## 状況
