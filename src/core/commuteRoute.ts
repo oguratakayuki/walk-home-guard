@@ -1,0 +1,181 @@
+/**
+ * 通勤ルートの登録（#175、ADR-011）。本人が「行き・帰り」を登録した移動と、家・勤め先の場所の形と、計算。
+ *
+ * 流れ（ADR-011 の 1・2）：
+ * ```
+ * 始める ─▶ recording（点を間引いて足す）─▶ 終える ─▶ unconfirmed（生の点と、区間が 1つ）
+ *                 │                                           │ タイムラインで確かめる（#177）
+ *                 └─ やめる：何も残さない                      ▼
+ *                                                  confirmed（10m で間引いた線と区間だけ。生の点は消す）
+ * ```
+ *
+ * ここは計算だけ（保存は sensors/routeStore.ts、位置の受け取りは sensors/RouteRecorder.ts）。
+ * 区間に分けて移動手段を推測するのは #176。それまでは、登録 1回を 1つの区間（移動手段は「分からない」）にする。
+ */
+import { distanceM, type LatLon } from './geo.ts'
+import { simplify, toLocal } from './routeDeviation.ts'
+
+export type Direction = 'outbound' | 'return'
+
+/** 移動手段。#176 で推測し、本人が直せる（#177） */
+export type TransportMode = 'walk' | 'bicycle' | 'bus' | 'train' | 'subway' | 'unknown'
+
+/** 登録の間に残す 1点 */
+export interface RouteFix extends LatLon {
+  /** 時刻（Date.now() の値。ミリ秒） */
+  tMs: number
+  accuracyM: number
+}
+
+/** 家・勤め先など、本人が名前を付けた場所（ADR-011 の 2・5） */
+export interface Place extends LatLon {
+  id: string
+  name: string
+  /** この半径（m）の中を、その場所とみなす */
+  radiusM: number
+}
+
+export interface RouteSegment {
+  startMs: number
+  endMs: number
+  mode: TransportMode
+  /** inferred：推測した ／ user：本人が直した（推測し直しても上書きしない、#176） */
+  modeBy: 'inferred' | 'user'
+  distanceM: number
+}
+
+export type TripState = 'recording' | 'unconfirmed' | 'confirmed'
+
+export interface RegisteredTrip {
+  id: string
+  direction: Direction
+  startedAtMs: number
+  /** 終えた時刻。登録中は null */
+  endedAtMs: number | null
+  state: TripState
+  /** 登録の間の生の点。確かめたら空にする */
+  fixes: RouteFix[]
+  /** 確かめたあとに残す、10m で間引いた線 */
+  line: LatLon[]
+  segments: RouteSegment[]
+}
+
+/** 点を間引く間隔（ADR-003）：10秒か 20m ごとに 1点 */
+export const THIN_SEC = 10
+export const THIN_M = 20
+/** これより精度の悪い点は捨てる（ADR-003） */
+export const MAX_ACCURACY_M = 50
+/** 押し忘れ：始めてこの時間がたったら止める（ADR-011 の 1） */
+export const AUTO_STOP_MS = 3 * 60 * 60 * 1000
+/** 押し忘れ：登録した場所に着いて、この時間動かなければ「終えますか」と知らせる */
+export const ARRIVAL_MS = 10 * 60 * 1000
+/** 確かめたあとの線を間引く幅（m）。#111 の simplify と同じ */
+export const LINE_TOLERANCE_M = 10
+/** 家・勤め先の半径の既定値（m） */
+export const DEFAULT_PLACE_RADIUS_M = 100
+
+export function newTrip(direction: Direction, startedAtMs: number): RegisteredTrip {
+  return { id: `trip-${startedAtMs}`, direction, startedAtMs, endedAtMs: null, state: 'recording', fixes: [], line: [], segments: [] }
+}
+
+/**
+ * この点を残すか。精度が悪ければ捨てる。前に残した点から 10秒たったか、20m 動いたら残す。
+ * 1秒ごとに届く位置を、そのまま全部は残さない（1日 2時間動いても約 700点、ADR-003）
+ */
+export function shouldKeep(last: RouteFix | undefined, fix: RouteFix): boolean {
+  if (!(fix.accuracyM <= MAX_ACCURACY_M)) return false // NaN も捨てる
+  if (!last) return true
+  return fix.tMs - last.tMs >= THIN_SEC * 1000 || distanceM(last, fix) >= THIN_M
+}
+
+/** 押し忘れで、止めるか */
+export function shouldAutoStop(trip: RegisteredTrip, nowMs: number): boolean {
+  return trip.state === 'recording' && nowMs - trip.startedAtMs >= AUTO_STOP_MS
+}
+
+function inside(place: Place, p: LatLon): boolean {
+  return distanceM(place, p) <= place.radiusM
+}
+
+/**
+ * 登録した場所に着いて 10分動いていなければ、その場所を返す（「登録を終えますか」と知らせる）。
+ *
+ * 後ろから見て、同じ場所の中にいる点が続く間をさかのぼる。その最初の点から 10分たっていれば、着いたとみなす。
+ * 出発した場所（家から行きを始めた、など）で知らせないよう、一度その場所の外に出たことを条件にする
+ */
+export function arrivedAt(trip: RegisteredTrip, places: readonly Place[], nowMs: number): Place | null {
+  const { fixes } = trip
+  const last = fixes.at(-1)
+  if (trip.state !== 'recording' || !last) return null
+  for (const place of places) {
+    if (!inside(place, last)) continue
+    // findLastIndex は Ruby の rindex { ... }：外にいた最後の点
+    const lastOutside = fixes.findLastIndex((f) => !inside(place, f))
+    if (lastOutside < 0) continue // 一度も外に出ていない（出発した場所）
+    const arrivedMs = fixes[lastOutside + 1].tMs
+    if (nowMs - arrivedMs >= ARRIVAL_MS) return place
+  }
+  return null
+}
+
+/**
+ * 終わりに止まっていた分を切る。最後の点から 20m より離れていた最後の点の、次の点（着いた点）までを残す。
+ * 家に着いてから「終える」を押すまでの間を、移動の時間に入れないため（ADR-011 の 1）
+ */
+export function trimStationaryTail(fixes: readonly RouteFix[]): RouteFix[] {
+  const last = fixes.at(-1)
+  if (!last) return []
+  const lastAway = fixes.findLastIndex((f) => distanceM(f, last) > THIN_M)
+  return fixes.slice(0, lastAway + 2) // lastAway が -1（ずっと動いていない）なら、最初の 1点だけ
+}
+
+/** 点を順に結んだ長さ（m） */
+export function pathDistanceM(points: readonly LatLon[]): number {
+  let total = 0
+  for (let i = 1; i < points.length; i++) total += distanceM(points[i - 1], points[i])
+  return total
+}
+
+/**
+ * 「登録を終える」：終わりの止まっていた分を切り、登録 1回を 1つの区間にする（#176 までの仮の区間）。
+ * 点が 2つ未満（ほとんど動いていない）なら null（残すものがない）
+ */
+export function finishTrip(trip: RegisteredTrip): RegisteredTrip | null {
+  const fixes = trimStationaryTail(trip.fixes)
+  if (fixes.length < 2) return null
+  const startMs = fixes[0].tMs
+  const endMs = fixes[fixes.length - 1].tMs
+  return {
+    ...trip,
+    state: 'unconfirmed',
+    endedAtMs: endMs,
+    fixes,
+    segments: [{ startMs, endMs, mode: 'unknown', modeBy: 'inferred', distanceM: pathDistanceM(fixes) }],
+  }
+}
+
+/** 緯度経度の線を、10m で間引く。平面に直して simplify（#111）にかけ、残った点の元の緯度経度を返す */
+export function simplifyLatLon(points: readonly LatLon[], tolM = LINE_TOLERANCE_M): LatLon[] {
+  if (points.length <= 2) return points.map(({ latitude, longitude }) => ({ latitude, longitude }))
+  const origin = points[0]
+  // 何番目の点かを持たせて間引く（simplify は、渡した点のオブジェクトをそのまま返す）
+  const local = points.map((p, i) => ({ ...toLocal(origin, p), i }))
+  return simplify(local, tolM).map((p) => {
+    const { latitude, longitude } = points[(p as (typeof local)[number]).i]
+    return { latitude, longitude }
+  })
+}
+
+/**
+ * タイムラインで確かめた（#177）：生の点を消し、10m で間引いた線と区間だけを残す（ADR-011 の 2）。
+ * 時刻の付いた点を残さないので、どの時刻にどこにいたかは、区間の始まりと終わりまでしか分からない
+ */
+export function confirmTrip(trip: RegisteredTrip): RegisteredTrip {
+  if (trip.state !== 'unconfirmed') return trip
+  return { ...trip, state: 'confirmed', line: simplifyLatLon(trip.fixes), fixes: [] }
+}
+
+/** 家・勤め先を、今の位置に置く（同じ id があれば置き換える） */
+export function placeAt(id: string, name: string, at: LatLon, radiusM = DEFAULT_PLACE_RADIUS_M): Place {
+  return { id, name, latitude: at.latitude, longitude: at.longitude, radiusM }
+}

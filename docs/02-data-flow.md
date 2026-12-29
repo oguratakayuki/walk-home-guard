@@ -66,6 +66,7 @@ flowchart TD
 | `MicSource` | `src/sensors/MicSource.ts` | 実機のマイク。自動の加工をオフにし、AudioWorklet（`public/audio/capture-processor.js`）から 1024 サンプルずつ、共通の時計の時刻を付けて流す。止められたら自動で再開する。設定・周波数・再開の回数を `info` に持つ |
 | `MotionSource` | `src/sensors/MotionSource.ts` | 実機の加速度・ジャイロ（`devicemotion`）。`toMotionSample`（`deviceMotion.ts`）で `MotionSample` にする。届いた周波数を `info` に持つ |
 | `LocationSource` | `src/sensors/LocationSource.ts` | 実機の移動の速さ（#82）。`@capacitor/geolocation` で 1秒ごとに位置を受け取り、GPS が直接はかった速さ（`coords.speed`）と、前の位置からの距離・秒数（#118）を `SpeedEvent` にして流す。緯度経度はここで捨てる。距離のために、直前の1点だけをメモリに置く（[ADR-003](design/adr-003-location-history.md) の ① と追記）。許可がない・おおよその位置だけのときは流さない |
+| `RouteRecorder`・`routeStore` | `src/sensors/RouteRecorder.ts`・`src/sensors/routeStore.ts` | 通勤ルートの登録（#175、[ADR-011](design/adr-011-commute-route.md)）。本人が「行き（帰り）の登録を始める」を押した間だけ位置を受け取り、間引いた点を端末の中（IndexedDB）に残す。見守りの位置（`LocationSource`）とは別で、判定の仕組みには渡さない。画面を消しても、前面サービス（位置の種類だけ）で続ける |
 | `DeviceSource` | `src/sensors/DeviceSource.ts` | `MicSource`・`MotionSource`・`LocationSource` を1本にまとめ、共通の時計（計測開始からの秒）と 1秒ごとのハートビートを持つ。時刻のそろえ方は [ADR-005](design/adr-005-live-input-timing.md) |
 | `HandlingSource` | `src/sensors/HandlingSource.ts` | スマホの操作の知らせ（#103）。このアプリの画面へのタッチ（`pointerdown`。押した場所は持たない）と、前に出た・裏に回った（`visibilitychange`）を `HandlingEvent` にして流す。始めたときの状態も1回流す |
 | `startKeepAlive()`・`stopKeepAlive()` | `src/sensors/keepAlive.ts` | アプリ版でだけ、画面を消しても計測を続ける仕組み（フォアグラウンドサービスと、WebView に「見えている」と思わせる。[ADR-004](design/adr-004-background-webview.md)）をオン・オフする。`DeviceSource` が、マイクと位置の許可を得た直後にオンにし、停止で戻す。位置の許可があれば、サービスの種類に「位置」も足す（画面を消しても速さが届く） |
@@ -88,6 +89,7 @@ flowchart TD
 | `TransportTracker` | `src/core/transport.ts` | 今の動きと速さ（`pushSpeed`）から、移動手段（歩き・乗り物・分からない）を決める（#82・ADR-006）。速さが分かれば速さで、分からなければ動きで決める。見守り画面（#15）で「警戒を上げていません」と出すのは、この結果から決まる `alert.gated` |
 | `HandlingTracker` | `src/core/handling.ts` | 操作の知らせ（`pushHandling`）から、今スマホを操作中かを決める（#103）。前に出ている間と、タッチから 5秒。操作中は、警戒レベルが Lv.2 の「動き」を傾きの変化を除いたまとまりで見る |
 | `RisePolicy` | `src/core/risePolicy.ts` | 今の動きと移動手段から、警戒レベルを上げてよいかを決める（[ADR-006](design/adr-006-transport-roles.md)・#93）。移動手段をどう決めたかは見ない |
+| `commuteRoute` | `src/core/commuteRoute.ts` | 登録した移動の計算（#175・ADR-011）。点の間引き（10秒か 20m・精度 50m 以下）、押し忘れ（3時間で止める・着いて 10分で知らせる）、終えたときに止まっていた分を切る、確かめたら生の点を消して 10m で間引いた線だけを残す |
 | `detect(source, pipeline, onTick, onHealth?)` | `src/sensors/detect.ts` | `SensorSource` のイベントを `kind` で振り分けてパイプラインに渡す。音のサンプリング周波数が違えば止める。音は `AudioAligner`（`audioAlign.ts`）で時刻にそろえ、途切れた分を 0 で埋める。ハートビートのたびに `HealthMonitor`（`health.ts`）で止まっていないかを確かめ、変わったら `onHealth` に知らせる |
 
 - 判定は、動きの窓（2秒）がたまった 2秒後から、0.5秒ごとに出ます。それより前の音の特徴量は捨てます。
