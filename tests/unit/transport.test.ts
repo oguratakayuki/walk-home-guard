@@ -9,6 +9,8 @@
  * - 速さで乗り物に入ったあとに速さが途切れたら（トンネル・地下）、10分は動きでは出ない。動きだけで入ったときは保たない（#90）
  * - 精度の悪い（50m 以上の）速さ 0 は「分からない」として扱う（地下。#129）。精度のよい 0・精度の分からない 0 は今までどおり
  * - 見守りを始めた直後は「分からない」
+ * - 速さが分からないとき、「乗り物らしい」が 1秒続いてから「乗り物で動いている」とみなす。
+ *   止まっていた人が歩き出した瞬間の 0.5秒だけの「乗り物らしい」で、上げるのを休まないため（#73）
  *
  * 単体テスト：今の動き（motionActivity.ts の結果）を手で並べて渡す。動きの見分け方（リズムの取りこぼしの保持など）
  * には依存しない。合成シナリオ（電車・バス・信号で立ち止まる）での動きは、結合テスト
@@ -39,16 +41,29 @@ describe('TransportTracker：乗り物の中（速さが分からないとき）
     assert.ok(states.every((s) => s.by === 'motion'))
   })
 
-  it('乗り物らしい動きが 10秒続くと、乗り物の中になる。その前でも、乗り物らしい 0.5秒は「乗り物で動いている」', () => {
+  it('乗り物らしい動きが 10秒続くと、乗り物の中になる。その前でも、乗り物らしいが 1秒続けば「乗り物で動いている」', () => {
     // 乗った直後、「乗り物の中」と決まるまでの 10秒に、走行音で上がらないようにする
     const states = run(new TransportTracker(), [
       [30, 'walk'],
       [20, 'vehicle'],
     ])
-    const riding = states.filter((s) => s.t >= 30)
+    assert.equal(states.find((s) => s.t === 30)!.movingByVehicle, false) // 0.5秒だけでは、まだ
+    const riding = states.filter((s) => s.t >= 30.5)
     assert.ok(riding.every((s) => s.movingByVehicle))
     assert.equal(inVehicle(states.find((s) => s.t === 35)!), false)
     assert.equal(inVehicle(states.find((s) => s.t === 35.5)!), true) // 直近 10秒（20件）のうち 12件（6割）
+  })
+
+  it('止まっていた人が歩き出す瞬間の、0.5秒だけの「乗り物らしい」では、乗り物で動いているとみなさない（#73）', () => {
+    // 合成シナリオ「信号で 40秒立ち止まる」の 110.5秒で起きた並び。動きの窓（2秒）に、止まっている間と歩き始めが混ざる
+    const states = run(new TransportTracker(), [
+      [30, 'walk'],
+      [40, 'still'],
+      [0.5, 'vehicle'],
+      [30, 'walk'],
+    ])
+    assert.ok(states.every((s) => !s.movingByVehicle))
+    assert.ok(states.filter((s) => s.t >= 10).every((s) => s.mode === 'foot')) // 最初の 10秒は「分からない」
   })
 
   it('乗り物の中で停車して止まっても、段差で一瞬「歩く」に見えても、乗り物の中のまま', () => {

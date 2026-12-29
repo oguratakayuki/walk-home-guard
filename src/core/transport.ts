@@ -32,7 +32,10 @@
  * （乗り物の中ではレベルを上げないので、出られないほうが危ない）。
  *
  * 今、乗り物で動いているようか（movingByVehicle）も返す。速さが分かれば「時速 20km 以上か」、分からなければ
- * 「今の 0.5秒が乗り物らしいか」。乗った直後、「乗り物」と決まるまでの 10秒に使う（risePolicy.ts）。
+ * 「乗り物らしいが 1秒続いたか」。乗った直後、「乗り物」と決まるまでの 10秒に使う（risePolicy.ts）。
+ * 1秒続くのを待つのは、止まっていた人が歩き出した瞬間に、0.5秒だけ「乗り物らしい」になるため（#73）。
+ * 動きの窓（2秒）に、止まっている間と歩き始めが混ざり、リズムが取れずに揺れだけが残る。
+ * 乗った直後に上がらないのが 0.5秒遅れるだけなので、乗り物の側で困ることは小さい。
  *
  * 理由と、合成データでの確かめは docs/05-math.md の 4。
  */
@@ -73,6 +76,8 @@ export interface TransportOptions {
    * 精度の分からない 0 は、今までどおり 0 として使う
    */
   unreliableZeroAccuracyM?: number
+  /** 速さが分からないとき、「乗り物らしい」がこれだけ続いたら、乗り物で動いているとみなす（秒）。既定 1（#73） */
+  movingMotionSec?: number
 }
 
 export interface TransportState {
@@ -81,7 +86,7 @@ export interface TransportState {
   mode: TransportMode
   /** 何で決めたか。速さが分かれば 'speed'、分からなければ 'motion' */
   by: 'speed' | 'motion'
-  /** 今、乗り物で動いているようか（速さが分かれば時速 20km 以上、分からなければ今の 0.5秒が乗り物らしい） */
+  /** 今、乗り物で動いているようか（速さが分かれば時速 20km 以上、分からなければ乗り物らしいが 1秒続いた） */
   movingByVehicle: boolean
   /** 直近 speedStaleSec 秒以内に届いた速さ（m/s）。分からなければ null */
   speedMps: number | null
@@ -122,6 +127,9 @@ export class TransportTracker {
   private readonly speedStaleSec: number
   private readonly holdWithoutSpeedSec: number
   private readonly unreliableZeroAccuracyM: number
+  private readonly movingMotionSec: number
+  /** 続けて「乗り物らしい」の時間の始まり（そうでなければ null） */
+  private vehicleLikeSince: number | null = null
   /** 乗り物の中とみなしているか */
   private inVehicle = false
   /** 今の乗り物に、速さで入ったか（動きだけで入ったなら false）。速さが途切れたときに保つかを決める */
@@ -159,6 +167,7 @@ export class TransportTracker {
     this.speedStaleSec = options.speedStaleSec ?? 10
     this.holdWithoutSpeedSec = options.holdWithoutSpeedSec ?? 600
     this.unreliableZeroAccuracyM = options.unreliableZeroAccuracyM ?? 50
+    this.movingMotionSec = options.movingMotionSec ?? 1
     this.recent = new TimeWindow(this.vehicleWindowSec)
   }
 
@@ -191,6 +200,10 @@ export class TransportTracker {
     else this.walkingSince = null
     // 歩き始めの 1件目の時刻から数えるので、続けて歩いた時間は「今 − 始まり ＋ 0.5秒」
     const walkedSec = this.walkingSince === null ? 0 : t - this.walkingSince + 0.5
+    if (activity === 'vehicle') this.vehicleLikeSince ??= t
+    else this.vehicleLikeSince = null
+    // 歩くのと同じく、1件目の時刻から数えるので「今 − 始まり ＋ 0.5秒」
+    const vehicleLikeSec = this.vehicleLikeSince === null ? 0 : t - this.vehicleLikeSince + 0.5
 
     this.recent.push(t, activity)
 
@@ -200,7 +213,7 @@ export class TransportTracker {
     if (speed !== null) this.updateBySpeed(onFoot)
     else if (!this.holdingWithoutSpeed(t)) this.updateByMotion(walkedSec)
 
-    const movingByVehicle = speed !== null ? speed >= this.vehicleSpeedMps : activity === 'vehicle'
+    const movingByVehicle = speed !== null ? speed >= this.vehicleSpeedMps : vehicleLikeSec >= this.movingMotionSec
     const mode: TransportMode = this.inVehicle ? 'vehicle' : speed !== null || this.motionReady() ? 'foot' : 'unknown'
     return { t, mode, by: speed !== null ? 'speed' : 'motion', movingByVehicle, speedMps: speed }
   }

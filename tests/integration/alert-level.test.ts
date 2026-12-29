@@ -70,8 +70,11 @@ describe('機能7：警戒レベル — 片方だけの変化は Lv.1 止まり'
 
 describe('機能7：警戒レベル — 歩いて移動している間だけ上げる（#56）', () => {
   // #56 より前は、立ち止まると「揺れが普段より小さい」ことが異常とされ、信号待ちで Lv.1、電車・バスで Lv.2 になっていた
-  it('信号で 40秒立ち止まって、また歩く：ずっと Lv.0', async () => {
-    assert.deepEqual(changes(await levelsOf('stopAtSignal')), ['62:0'])
+  it('信号で 40秒立ち止まって、また歩く：ずっと Lv.0。立ち止まる・歩き出す瞬間にも、上げるのを休まない（#73）', async () => {
+    const { ticks, states } = await runScenario('stopAtSignal')
+    assert.deepEqual(changes(states), ['62:0'])
+    // 前は、歩き出した 110.5秒に 0.5秒だけ「乗り物らしい」になり、「休む」→ 0.5秒後に「再開」と出ていた
+    assert.ok(ticks.every((t) => !t.alert.gated))
   })
 
   it('駅で 4分待ってから歩き出す：ずっと Lv.0（#56 より前は、待っている間に Lv.2）', async () => {
