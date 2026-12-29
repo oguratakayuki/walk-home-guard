@@ -1,7 +1,7 @@
 /**
  * ルートの登録の画面（#175）に出す文を決める。画面（RouteView.tsx）は並べるだけにし、文はここで単体テストする。
  */
-import type { Direction, RegisteredTrip, TripState } from '../../core/commuteRoute.ts'
+import type { Direction, RegisteredTrip, TransportMode, TripState } from '../../core/commuteRoute.ts'
 
 export const DIRECTION_TEXT: Record<Direction, string> = { outbound: '行き', return: '帰り' }
 
@@ -41,4 +41,20 @@ export function tripSummary(trip: RegisteredTrip): string {
 /** 登録中の表示：「行きを登録中・12分・残した点 42」 */
 export function recordingText(trip: RegisteredTrip, nowMs: number): string {
   return `${DIRECTION_TEXT[trip.direction]}を登録中・${durationText(nowMs - trip.startedAtMs)}・残した点 ${trip.fixes.length}`
+}
+
+/** 移動手段の名前と、タイムラインに出す印（#177） */
+export const MODE_TEXT: Record<TransportMode, string> = {
+  walk: '🚶 徒歩',
+  bicycle: '🚲 自転車',
+  bus: '🚌 バス',
+  train: '🚃 電車',
+  subway: '🚇 地下鉄',
+  unknown: '❔ 分からない',
+}
+
+/** 時刻だけ（「8:10」） */
+export function timeText(ms: number): string {
+  const d = new Date(ms)
+  return `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`
 }

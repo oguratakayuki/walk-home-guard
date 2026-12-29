@@ -179,3 +179,32 @@ export function confirmTrip(trip: RegisteredTrip): RegisteredTrip {
 export function placeAt(id: string, name: string, at: LatLon, radiusM = DEFAULT_PLACE_RADIUS_M): Place {
   return { id, name, latitude: at.latitude, longitude: at.longitude, radiusM }
 }
+
+// ── タイムラインと地図（#177） ─────────────────────────────────
+
+/** 地図に描く線：確かめる前は生の点、確かめたあとは間引いた線 */
+export function tripPath(trip: RegisteredTrip): LatLon[] {
+  return trip.state === 'confirmed' ? trip.line : trip.fixes
+}
+
+/** その点を半径の中に含む場所（いちばん近いもの）。どこでもなければ null */
+export function placeNear(places: readonly Place[], p: LatLon | undefined): Place | null {
+  if (!p) return null
+  let best: Place | null = null
+  let bestM = Infinity
+  for (const place of places) {
+    const d = distanceM(place, p)
+    if (d <= place.radiusM && d < bestM) {
+      best = place
+      bestM = d
+    }
+  }
+  return best
+}
+
+/** 本人が、区間の移動手段を直した（#177）。推測し直しても上書きしないよう、modeBy を user にする */
+export function setSegmentMode(trip: RegisteredTrip, index: number, mode: TransportMode): RegisteredTrip {
+  if (!trip.segments[index]) return trip
+  const segments = trip.segments.map((s, i) => (i === index ? { ...s, mode, modeBy: 'user' as const } : s))
+  return { ...trip, segments }
+}

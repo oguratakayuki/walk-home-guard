@@ -1,0 +1,90 @@
+/**
+ * 登録した移動 1回を、タイムラインの形で見せ、本人が直して確かめる画面（#177、ADR-011 の 2・3）。
+ *
+ * 上に地図（線と家・勤め先）、下に縦の帯：
+ * ```
+ * ● 家 8:10
+ * │ 🚶 徒歩 ▼   8:10〜8:35・25分・1.7km（推測 ／ 直した）
+ * ● 勤め先 8:35
+ * ```
+ * - 移動手段を押すと、選び直せる（直した区間は「直した」と出し、推測し直しても変えない）
+ * - 「確かめた」を押すと、生の点を消して、間引いた線と区間だけを残す（confirmTrip）
+ * - 区間に分けるのは #176。それまでは、登録 1回が 1つの区間になる
+ */
+import type { Place, RegisteredTrip, TransportMode } from '../../core/commuteRoute.ts'
+import { placeNear, tripPath } from '../../core/commuteRoute.ts'
+import { DIRECTION_TEXT, clockText, distanceText, durationText, MODE_TEXT, timeText } from './routeText.ts'
+import { LazyRouteMap as RouteMap } from './LazyRouteMap.tsx'
+
+interface Props {
+  trip: RegisteredTrip
+  places: readonly Place[]
+  busy: boolean
+  onMode: (index: number, mode: TransportMode) => void
+  onConfirm: () => void
+  onDelete: () => void
+  onClose: () => void
+}
+
+// Object.keys の結果は string[] になるので、as で移動手段の型に戻す
+const MODES = Object.keys(MODE_TEXT) as TransportMode[]
+
+export function TripDetail({ trip, places, busy, onMode, onConfirm, onDelete, onClose }: Props) {
+  const path = tripPath(trip)
+  const from = placeNear(places, path[0])
+  const to = placeNear(places, path.at(-1))
+  const first = trip.segments[0]
+  const last = trip.segments.at(-1)
+
+  return (
+    <div className="trip-detail">
+      <h3>
+        {clockText(trip.startedAtMs)} の{DIRECTION_TEXT[trip.direction]}
+      </h3>
+      <RouteMap path={path} places={places} />
+      <ol className="timeline">
+        <li className="timeline-place">
+          ● {from?.name ?? '出発'} {first && timeText(first.startMs)}
+        </li>
+        {trip.segments.map((segment, i) => (
+          <li key={segment.startMs} className="timeline-segment">
+            <select value={segment.mode} disabled={busy} onChange={(e) => onMode(i, e.target.value as TransportMode)} aria-label="移動手段">
+              {MODES.map((mode) => (
+                <option key={mode} value={mode}>
+                  {MODE_TEXT[mode]}
+                </option>
+              ))}
+            </select>
+            <span className="note">
+              {' '}
+              {timeText(segment.startMs)}〜{timeText(segment.endMs)}・{durationText(segment.endMs - segment.startMs)}・
+              {distanceText(segment.distanceM)}（{segment.modeBy === 'user' ? '直した' : '推測'}）
+            </span>
+          </li>
+        ))}
+        <li className="timeline-place">
+          ● {to?.name ?? '到着'} {last && timeText(last.endMs)}
+        </li>
+      </ol>
+
+      {trip.state === 'unconfirmed' ? (
+        <>
+          <p className="note">道と移動手段が合っていれば「確かめた」を押してください。時刻の付いた点を消し、間引いた線だけを残します。</p>
+          <button type="button" className="guard-start" disabled={busy} onClick={onConfirm}>
+            確かめた
+          </button>
+        </>
+      ) : (
+        <p className="note">普段の道が 2本あるときは、もう 1本も登録してください。登録していない道は「いつもと違う」とされます。</p>
+      )}
+      <div className="controls">
+        <button type="button" disabled={busy} onClick={onDelete}>
+          この移動を消す
+        </button>
+        <button type="button" onClick={onClose}>
+          一覧に戻る
+        </button>
+      </div>
+    </div>
+  )
+}

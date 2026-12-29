@@ -7,11 +7,14 @@
  * 3. 家・勤め先：「今いる所を家にする」など
  * 4. 登録した移動の一覧（1つずつ消す）・すべて消す
  *
- * 確かめる画面（タイムラインと地図）は #177。それまでは、確かめ待ちのまま一覧に出る。
+ * 一覧の「開く」で、タイムラインと地図の画面（TripDetail.tsx、#177）を出す。場所は、地図の長押しでも置ける。
  * アプリが途中で止められた登録は「登録中」のまま一覧に残る。登録中のもの以外は、消せる。
  * 文は routeText.ts で決める。
  */
 import { useEffect, useState } from 'react'
+import type { LatLon } from '../../core/geo.ts'
+import { LazyRouteMap as RouteMap } from './LazyRouteMap.tsx'
+import { TripDetail } from './TripDetail.tsx'
 import { DIRECTION_TEXT, recordingText, tripSummary } from './routeText.ts'
 import { PLACE_KINDS, useRouteRegistration } from './useRouteRegistration.ts'
 
@@ -30,6 +33,32 @@ export function RouteView({ onRecordingChange }: { onRecordingChange: (recording
 
   // 登録中は、上のタブを切り替えられないようにする
   useEffect(() => onRecordingChange(recording), [recording, onRecordingChange])
+  // 開いている移動の id（タイムラインを出す）。一覧が読み直されても、同じ id の新しい中身を出す
+  const [openId, setOpenId] = useState<string | null>(null)
+  const opened = r.trips.find((t) => t.id === openId) ?? null
+  // 地図で場所を置くか・長押しで置いた途中の場所
+  const [placing, setPlacing] = useState(false)
+  const [pending, setPending] = useState<LatLon | null>(null)
+
+  if (opened && !recording) {
+    return (
+      <section className="route">
+        {r.error && <p className="guard-notice">⚠ {r.error}</p>}
+        <TripDetail
+          trip={opened}
+          places={r.places}
+          busy={r.busy}
+          onMode={(i, mode) => r.setMode(opened, i, mode)}
+          onConfirm={() => r.confirm(opened)}
+          onDelete={() => {
+            r.removeTrip(opened.id)
+            setOpenId(null)
+          }}
+          onClose={() => setOpenId(null)}
+        />
+      </section>
+    )
+  }
 
   return (
     <section className="route">
@@ -86,6 +115,35 @@ export function RouteView({ onRecordingChange }: { onRecordingChange: (recording
         })}
       </ul>
 
+      {!recording && (
+        <button type="button" onClick={() => (setPlacing(!placing), setPending(null))}>
+          {placing ? '地図を閉じる' : '地図で場所を置く'}
+        </button>
+      )}
+      {placing && !recording && (
+        <>
+          <p className="note">地図を長押しすると、その場所に印が付きます。</p>
+          <RouteMap places={r.places} pending={pending} onLongPress={setPending} />
+          {pending && (
+            <div className="controls">
+              {PLACE_KINDS.map(({ id, name }) => (
+                <button
+                  key={id}
+                  type="button"
+                  disabled={r.busy}
+                  onClick={() => {
+                    r.setPlaceAtPoint(id, name, pending)
+                    setPending(null)
+                  }}
+                >
+                  ここを{name}にする
+                </button>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+
       <h3>登録した移動</h3>
       {r.trips.length === 0 ? (
         <p className="note">まだありません</p>
@@ -94,6 +152,11 @@ export function RouteView({ onRecordingChange }: { onRecordingChange: (recording
           {r.trips.map((trip) => (
             <li key={trip.id}>
               {tripSummary(trip)}{' '}
+              {trip.state !== 'recording' && (
+                <button type="button" disabled={r.busy} onClick={() => setOpenId(trip.id)}>
+                  開く
+                </button>
+              )}
               <button type="button" disabled={r.busy || trip.id === r.live?.trip.id} onClick={() => r.removeTrip(trip.id)}>
                 消す
               </button>

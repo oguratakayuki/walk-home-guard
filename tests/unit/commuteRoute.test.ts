@@ -22,11 +22,14 @@ import {
   newTrip,
   pathDistanceM,
   placeAt,
+  placeNear,
   type RouteFix,
+  setSegmentMode,
   shouldAutoStop,
   shouldKeep,
   simplifyLatLon,
   trimStationaryTail,
+  tripPath,
 } from '../../src/core/commuteRoute.ts'
 import { distanceM } from '../../src/core/geo.ts'
 
@@ -136,5 +139,33 @@ describe('simplifyLatLon・pathDistanceM', () => {
     assert.equal(simple.length, 3)
     assert.ok(distanceM(simple[1], fix(300, 0)) < 1)
     assert.ok(Math.abs(pathDistanceM(simple) - pathDistanceM(line)) < 2)
+  })
+})
+
+describe('タイムラインと地図（#177）', () => {
+  const home = placeAt('home', '家', ORIGIN, 100)
+  const work = placeAt('work', '勤め先', { ...ORIGIN, latitude: ORIGIN.latitude + 1000 * LAT_PER_M }, 100)
+
+  it('placeNear：半径の中の場所を返し、どこでもなければ null', () => {
+    assert.equal(placeNear([home, work], fix(50, 0))?.id, 'home')
+    assert.equal(placeNear([home, work], fix(950, 0))?.id, 'work')
+    assert.equal(placeNear([home, work], fix(500, 0)), null)
+    assert.equal(placeNear([home, work], undefined), null)
+  })
+
+  it('tripPath：確かめる前は生の点、確かめたあとは間引いた線', () => {
+    const finished = finishTrip({ ...newTrip('outbound', 0), fixes: [fix(0, 0), fix(100, 60), fix(200, 120)] })
+    assert.ok(finished)
+    assert.equal(tripPath(finished).length, 3)
+    assert.equal(tripPath(confirmTrip(finished)).length, 2)
+  })
+
+  it('setSegmentMode：本人が直した区間は、modeBy が user になる。ない区間なら何も変えない', () => {
+    const finished = finishTrip({ ...newTrip('outbound', 0), fixes: [fix(0, 0), fix(300, 240)] })
+    assert.ok(finished)
+    const fixed = setSegmentMode(finished, 0, 'walk')
+    assert.equal(fixed.segments[0].mode, 'walk')
+    assert.equal(fixed.segments[0].modeBy, 'user')
+    assert.equal(setSegmentMode(finished, 5, 'bus'), finished)
   })
 })

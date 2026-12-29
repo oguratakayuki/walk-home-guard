@@ -36,6 +36,12 @@ jobs:
           cache: gradle
       - name: 依存関係のインストール
         run: npm ci
+      # アプリに入れる福岡の地図（#177、ADR-011 の 6）。ファイルはコミットしないので、ビルドのたびに切り出す
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+      - name: 地図のファイル（OpenStreetMap の福岡市とその周り）を切り出す
+        run: go install github.com/protomaps/go-pmtiles@v1.31.2 && npm run fetch:map
       - name: 画面のビルドと、Android のプロジェクトへの写し（cap sync）
         run: npm run build && npx cap sync android
       # 標準のランナーには Android SDK が入っている。足りない SDK のバージョンは Gradle が自動で取ってくる
