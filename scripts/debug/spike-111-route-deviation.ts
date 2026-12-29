@@ -16,6 +16,7 @@ import {
   type Pt,
   representativeLines,
   rollingMedian,
+  simplify,
   tripGridDistance,
 } from '../../src/core/routeDeviation.ts'
 
@@ -288,6 +289,37 @@ for (const n of [4, 10, 20, 60]) {
     const s = evalScenario(m, SCENARIOS['隣の道'].path, 40)
     console.log(`| ${n} 回（${n / 10}週） | ${m.name} | ${pct(u.falseTrips)} | ${pct(s.found)} |`)
   }
+}
+console.log()
+
+// 1回の登録（#174）：行きを 1回だけ登録して、すぐ使う。普段の道 1 だけを登録した人が、道 1 で通うとき
+console.log('### 1回の登録（#174。道 1 の行きを 1回だけ登録。20人分）\n')
+console.log('| 作り方 | 普段：誤った移動 | 普段：誤った点 | 隣の道：見つけた | 回り道：見つけた |')
+console.log('|---|---|---|---|---|')
+const onlyRoute1 = (n: number) => Array.from({ length: n }, (_, i) => trip(USUAL_1, i % 2 === 1))
+const oneShot: Record<string, (reg: Pt[]) => Model> = {
+  'B マス目（1回で可）': (reg) => {
+    const g = buildTripGrid([reg], 20)
+    return { name: '', distance: (p) => tripGridDistance(g, p, 1), size: '', bytes: 0 }
+  },
+  'C 登録した線': (reg) => ({ name: '', distance: (p) => linesDistance([simplify(reg, 10)], p), size: '', bytes: 0 }),
+}
+for (const [label, make] of Object.entries(oneShot)) {
+  let ft = 0
+  let fp = 0
+  let near = 0
+  let detour = 0
+  const people = 20
+  for (let person = 0; person < people; person++) {
+    const reg = usable(trip(USUAL_1, false)).map((f) => f.gps)
+    const m = make(reg)
+    const u = evalUsual(m, onlyRoute1(10), 40)
+    ft += u.falseTrips
+    fp += u.falsePoints
+    near += evalScenario(m, SCENARIOS['隣の道'].path, 40, 10).found
+    detour += evalScenario(m, SCENARIOS['回り道'].path, 40, 10).found
+  }
+  console.log(`| ${label} | ${pct(ft / people)} | ${pct(fp / people)} | ${pct(near / people)} | ${pct(detour / people)} |`)
 }
 console.log()
 
