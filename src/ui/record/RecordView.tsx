@@ -5,17 +5,26 @@
  * 1. 記録中の表示（常に上に出す）：経過時間・何を記録しているか・今の区間・最後に保存した時点
  * 2. 開始・停止。始める前だけ「生の音も残す」を選べる（既定はオフ。上限 5分）
  * 3. 区間のボタン（徒歩・待つ・バス…）と印のボタン（信号で停止…）。ポケットの中で押さないよう、ロックできる
- * 4. センサーの状態（解析ビューと同じ DevicePanel）
- * 5. 保存した記録の一覧：解析ビューで開く・書き出す・消す
+ * 4. テストの場面（#183）：もみ合い・後ろからの接近を、置き場所と長さを選んで始める。5秒あとに音で始まり、音で終わる
+ * 5. センサーの状態（解析ビューと同じ DevicePanel）
+ * 6. 保存した記録の一覧：解析ビューで開く・書き出す・消す
  */
 import { useCallback, useEffect, useState } from 'react'
 import { namedRecordingFiles, saveRecording } from '../../sensors/recordingFiles.ts'
 import { exportRecordingFiles } from '../../sensors/recordingExport.ts'
-import { EVENT_MARKS, TRANSPORT_SEGMENTS } from '../../sensors/recordingLabels.ts'
+import {
+  EVENT_MARKS,
+  type Placement,
+  PLACEMENTS,
+  SCENE_DURATIONS_SEC,
+  type TestScene,
+  TEST_SCENES,
+  TRANSPORT_SEGMENTS,
+} from '../../sensors/recordingLabels.ts'
 import { deleteSession, listSessions, loadSession, type RecordingSession } from '../../sensors/recordingStore.ts'
 import type { Recording } from '../../sensors/SensorSource.ts'
 import { DevicePanel } from '../analysis/DevicePanel.tsx'
-import { EVENT_MARK_LABELS, labelTitle, TRANSPORT_SEGMENT_LABELS } from '../analysis/labels.ts'
+import { EVENT_MARK_LABELS, labelTitle, PLACEMENT_LABELS, TEST_SCENE_LABELS, TRANSPORT_SEGMENT_LABELS } from '../analysis/labels.ts'
 import { useRecording } from './useRecording.ts'
 
 /** 秒を「分:秒」にする（例：754 → 12:34） */
@@ -43,13 +52,17 @@ export function RecordView({ onRecordingChange, onOpen }: Props) {
   const [message, setMessage] = useState('')
   /** 「消す」を一度押した記録の id（もう一度押すと消す） */
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
+  // テストの場面の選択（#183）
+  const [scene, setScene] = useState<TestScene>('scuffle_arm')
+  const [placement, setPlacement] = useState<Placement>('pocket')
+  const [sceneSec, setSceneSec] = useState<number>(SCENE_DURATIONS_SEC[0])
 
   const refresh = useCallback(() => {
     listSessions()
       .then(setSessions)
       .catch((e: unknown) => setMessage(`一覧を読めませんでした：${e instanceof Error ? e.message : String(e)}`))
   }, [])
-  const { status, device, health, recorder, error, savedSec, start, stop, switchTo, mark } = useRecording(refresh)
+  const { status, device, health, recorder, error, savedSec, start, stop, switchTo, mark, beginScene, cancelScene } = useRecording(refresh)
   const active = status === 'recording' || status === 'stopping' || (status === 'failed' && recorder !== null)
 
   // 最初に一覧を読む（[] は「最初の1回だけ」）
@@ -86,6 +99,10 @@ export function RecordView({ onRecordingChange, onOpen }: Props) {
 
   const counts = recorder?.counts
   const current = recorder?.labels.current ?? null
+  const nowSec = recorder?.elapsedSec ?? 0
+  // 今のテストの場面。終わりの時刻を過ぎていれば、ここでラベルになり null が返る
+  const pending = recorder?.labels.pendingScene(nowSec) ?? null
+  const sceneCount = recorder?.labels.labels(nowSec).filter((l) => l.name.startsWith('scene:')).length ?? 0
 
   return (
     <div className="record">
@@ -157,6 +174,61 @@ export function RecordView({ onRecordingChange, onOpen }: Props) {
               </button>
             ))}
           </div>
+
+          <h3>テストの場面（もみ合い・後ろからの接近）</h3>
+          <p className="note">
+            「始める」を押すと 5秒を数えます。その間にスマホをしまってください。「ピッ」で始まり、「ピッピッ」で終わります。振動はしません。
+          </p>
+          <div className="controls">
+            <label>
+              場面
+              <select value={scene} onChange={(e) => setScene(e.target.value as TestScene)} disabled={pending !== null}>
+                {TEST_SCENES.map((s) => (
+                  <option key={s} value={s}>
+                    {TEST_SCENE_LABELS[s]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              置き場所
+              <select value={placement} onChange={(e) => setPlacement(e.target.value as Placement)} disabled={pending !== null}>
+                {PLACEMENTS.map((p) => (
+                  <option key={p} value={p}>
+                    {PLACEMENT_LABELS[p]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              長さ
+              <select value={sceneSec} onChange={(e) => setSceneSec(Number(e.target.value))} disabled={pending !== null}>
+                {SCENE_DURATIONS_SEC.map((s) => (
+                  <option key={s} value={s}>
+                    {s}秒
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <div className="controls">
+            {pending === null ? (
+              <button type="button" disabled={locked} onClick={() => beginScene(scene, placement, sceneSec)}>
+                始める
+              </button>
+            ) : (
+              <button type="button" disabled={locked} onClick={cancelScene}>
+                やめる（残さない）
+              </button>
+            )}
+          </div>
+          <p className="note" aria-live="polite">
+            {pending === null
+              ? `終えた場面：${sceneCount}件`
+              : nowSec < pending.startSec
+                ? `${TEST_SCENE_LABELS[pending.scene]}（${PLACEMENT_LABELS[pending.placement]}）：あと ${Math.ceil(pending.startSec - nowSec)}秒で始まります`
+                : `${TEST_SCENE_LABELS[pending.scene]}（${PLACEMENT_LABELS[pending.placement]}）：場面の途中です。残り ${Math.ceil(pending.endSec - nowSec)}秒`}
+          </p>
         </>
       )}
       {message && <p className="note">{message}</p>}

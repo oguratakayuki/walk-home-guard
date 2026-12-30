@@ -6,7 +6,7 @@
  * Ruby なら、キーの抜けをテストで確かめるところを、型で約束している。
  */
 import type { Activity } from '../../core/motionActivity.ts'
-import { type EventMark, parseLabelName, type TransportSegment } from '../../sensors/recordingLabels.ts'
+import { type EventMark, parseLabelName, type Placement, type TestScene, type TransportSegment } from '../../sensors/recordingLabels.ts'
 import type { ScenarioName } from '../../sensors/synthetic.ts'
 
 export const SCENARIO_LABELS: Record<ScenarioName, { title: string; expect: string }> = {
@@ -66,10 +66,28 @@ export const EVENT_MARK_LABELS: Record<EventMark, string> = {
   ran: '走った',
 }
 
+/** 記録モードのテストの場面の名前（#183） */
+export const TEST_SCENE_LABELS: Record<TestScene, string> = {
+  scuffle_arm: 'もみ合い：腕を引かれる',
+  scuffle_bag: 'もみ合い：バッグを引き合う',
+  scuffle_push: 'もみ合い：押される',
+  approach_stop: '後ろから近づいて止まる',
+  approach_pass: '後ろから来て追い越す',
+}
+
+/** スマホの置き場所の名前 */
+export const PLACEMENT_LABELS: Record<Placement, string> = {
+  pocket: 'ポケット',
+  hand: '手',
+  bag: 'バッグ',
+}
+
 /** ラベルの name（transport:bus など）を、画面の名前にする。記録モードのラベルでなければ、そのまま */
 export function labelTitle(name: string): string {
   const parsed = parseLabelName(name)
   if (parsed === null) return name
-  // 'segment' in parsed で、区間か印かを見分ける（型も絞り込まれる）
-  return 'segment' in parsed ? TRANSPORT_SEGMENT_LABELS[parsed.segment] : EVENT_MARK_LABELS[parsed.mark]
+  // 'segment' in parsed で、区間か印か場面かを見分ける（型も絞り込まれる）
+  if ('segment' in parsed) return TRANSPORT_SEGMENT_LABELS[parsed.segment]
+  if ('mark' in parsed) return EVENT_MARK_LABELS[parsed.mark]
+  return `${TEST_SCENE_LABELS[parsed.scene]}（${PLACEMENT_LABELS[parsed.placement]}）`
 }

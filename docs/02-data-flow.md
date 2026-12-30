@@ -74,7 +74,7 @@ flowchart TD
 | `synthesize()`・`SCENARIOS` | `src/sensors/synthetic.ts` | 区間（動き × 音 × ラベル）を並べて `Recording` を作る。種を固定すると毎回同じデータになる |
 | `loadRecording()`・`saveRecording()` | `src/sensors/recordingFiles.ts` | 記録のファイル（WAV か音の特徴量の CSV ＋ 動き・速さ・ラベルの CSV）と `Recording` を読み書きする。形式は下の「録音ファイルの形式」 |
 | `Recorder` | `src/sensors/recorder.ts` | 記録モード（#21）で、入力のイベントと判定の結果から、動き・速さ・音の特徴量（・スイッチがオンなら生の音）をためて `Recording` にする |
-| `LabelTimeline` | `src/sensors/recordingLabels.ts` | 記録中のボタンから、移動の区間（徒歩・待つ・バス・電車・車・自転車）と印（信号で停止など）のラベルを作る。区間は #57 の「移動の区切りと手段」と同じ形 |
+| `LabelTimeline` | `src/sensors/recordingLabels.ts` | 記録中のボタンから、移動の区間（徒歩・待つ・バス・電車・車・自転車）と印（信号で停止など）のラベルを作る。区間は #57 の「移動の区切りと手段」と同じ形。テストの場面（もみ合い・後ろからの接近、#183）は、押した 5秒あとから決めた長さの区間で、置き場所も持つ（`scene:<場面>:<置き場所>`）。解析ビューで `sceneCheck.ts` が場面ごとに答え合わせする |
 | `recordingStore` | `src/sensors/recordingStore.ts` | 記録モードの記録を、端末の中（IndexedDB）に 5秒ごとに少しずつ足して保存する（`Recorder.drain()`）。アプリが途中で止められても、最後に保存したところまで残る |
 | `exportRecordingFiles` | `src/sensors/recordingExport.ts` | 記録を、日時つきの名前のファイルにして書き出す。アプリ版は共有シート、ブラウザはダウンロード。PM が「書き出す」を押したときだけ |
 

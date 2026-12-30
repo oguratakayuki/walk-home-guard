@@ -11,7 +11,8 @@ import { detect } from '../../sensors/detect.ts'
 import { DeviceSource } from '../../sensors/DeviceSource.ts'
 import type { SensorHealth } from '../../sensors/health.ts'
 import { Recorder } from '../../sensors/recorder.ts'
-import type { EventMark, TransportSegment } from '../../sensors/recordingLabels.ts'
+import type { EventMark, Placement, TestScene, TransportSegment } from '../../sensors/recordingLabels.ts'
+import { beep } from './beep.ts'
 import { appendChunk, createSession, type RecordingSession } from '../../sensors/recordingStore.ts'
 import type { SensorSource } from '../../sensors/SensorSource.ts'
 
@@ -35,6 +36,9 @@ export interface RecordingControl {
   stop: () => Promise<void>
   switchTo: (segment: TransportSegment) => void
   mark: (mark: EventMark) => void
+  /** テストの場面を始める（#183）。数え終わりと終わりに、音で知らせる */
+  beginScene: (scene: TestScene, placement: Placement, durationSec: number) => void
+  cancelScene: () => void
 }
 
 export function useRecording(onSaved: () => void): RecordingControl {
@@ -53,6 +57,8 @@ export function useRecording(onSaved: () => void): RecordingControl {
   /** 保存を順番に行うためのつなぎ（前の保存が終わってから、次を始める） */
   const savingRef = useRef<Promise<void>>(Promise.resolve())
   const timerRef = useRef<number | null>(null)
+  /** テストの場面の音を鳴らす予約（やめる・止めるときに取り消す） */
+  const sceneTimersRef = useRef<number[]>([])
   // onSaved は、画面が描き直されるたびに新しい関数になりうる。stop を作り直さない（作り直すと、後片付けで記録が止まる）よう、箱に入れて最新を呼ぶ
   const onSavedRef = useRef(onSaved)
   useEffect(() => {
@@ -129,6 +135,7 @@ export function useRecording(onSaved: () => void): RecordingControl {
     if (timerRef.current !== null) window.clearInterval(timerRef.current)
     timerRef.current = null
     sourceRef.current?.stop()
+    clearSceneTimers(sceneTimersRef)
     rec.labels.close(rec.elapsedSec)
     await save(true)
     recorderRef.current = null
@@ -154,6 +161,33 @@ export function useRecording(onSaved: () => void): RecordingControl {
     setRedraw((n) => n + 1)
   }, [])
 
+  // テストの場面（#183）。ラベルの時刻は、押した時刻から決まる（LabelTimeline.beginScene）。
+  // 音は予約して鳴らすだけ。画面が消えて予約が遅れても、ラベルの時刻はずれない
+  const beginScene = useCallback((scene: TestScene, placement: Placement, durationSec: number) => {
+    const rec = recorderRef.current
+    if (rec === null) return
+    clearSceneTimers(sceneTimersRef)
+    // 押したときに 1回鳴らす（押したことの合図。ブラウザに音を始めさせる意味もある。beep.ts）
+    beep('ready')
+    const now = rec.elapsedSec
+    const pending = rec.labels.beginScene(scene, placement, durationSec, now)
+    const at = (sec: number, work: () => void) => sceneTimersRef.current.push(window.setTimeout(work, (sec - now) * 1000))
+    at(pending.startSec, () => beep('start'))
+    at(pending.endSec, () => {
+      beep('end')
+      setRedraw((n) => n + 1)
+    })
+    setRedraw((n) => n + 1)
+  }, [])
+
+  const cancelScene = useCallback(() => {
+    const rec = recorderRef.current
+    if (rec === null) return
+    clearSceneTimers(sceneTimersRef)
+    rec.labels.cancelScene(rec.elapsedSec)
+    setRedraw((n) => n + 1)
+  }, [])
+
   // 画面を離れる（部品が消える）ときは、保存して止める。useEffect が返す関数は、後片付けとして呼ばれる
   useEffect(
     () => () => {
@@ -162,5 +196,11 @@ export function useRecording(onSaved: () => void): RecordingControl {
     [stop],
   )
 
-  return { status, device, health, recorder, error, savedSec, start, stop, switchTo, mark }
+  return { status, device, health, recorder, error, savedSec, start, stop, switchTo, mark, beginScene, cancelScene }
+}
+
+/** 予約した音を取り消す */
+function clearSceneTimers(timers: { current: number[] }): void {
+  for (const id of timers.current) window.clearTimeout(id)
+  timers.current = []
 }

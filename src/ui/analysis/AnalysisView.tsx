@@ -26,6 +26,8 @@ import { DevicePanel } from './DevicePanel.tsx'
 import { LogPanel } from './LogPanel.tsx'
 import { transportChecks } from './transportCheck.ts'
 import { TransportCheckTable } from './TransportCheckTable.tsx'
+import { sceneChecks } from './sceneCheck.ts'
+import { SceneCheckTable } from './SceneCheckTable.tsx'
 import { type ReplayInput, useReplay } from './useReplay.ts'
 
 /** 速さの選択肢。Infinity は待たずに一気に計算する */
@@ -88,6 +90,8 @@ export function AnalysisView({ opened }: { opened?: { name: string; recording: R
   const events = useMemo(() => buildEvents(ticks, labels), [ticks, labels])
   const reactions = useMemo(() => labelReactions(ticks, labels), [ticks, labels])
   const checks = useMemo(() => transportChecks(ticks, labels), [ticks, labels])
+  // テストの場面（#183）。接近センサーの知らせは、記録にあれば使う
+  const scenes = useMemo(() => sceneChecks(ticks, labels, recording?.proximity ?? []), [ticks, labels, recording])
 
   // 実機は終わりがないので、今の時刻より少し先までを横軸にする（最初は 60秒）
   const lastT = ticks.at(-1)?.t ?? 0
@@ -191,8 +195,9 @@ export function AnalysisView({ opened }: { opened?: { name: string; recording: R
       {log && <LogPanel log={log} nowT={lastT} />}
 
       {checks.length > 0 && <TransportCheckTable checks={checks} />}
+      {scenes.length > 0 && <SceneCheckTable checks={scenes} />}
 
-      {reactions.length > 0 && checks.length === 0 && (
+      {reactions.length > 0 && checks.length === 0 && scenes.length === 0 && (
         <ul className="reactions">
           {reactions.map((r) => (
             <li key={r.label.name}>
