@@ -7,6 +7,7 @@
  *   - 例外（#118・#130）：前の位置・地下に入った点からの距離を出すため、**3点まで**（直前の位置・直前の良い位置・
  *     入った点）をメモリに置く（relativeMoves.ts）。止めたら消す。保存も、外への受け渡しもしない。
  *     イベントに入れるのは、距離（m）と秒数だけ
+ * - 例外（#185）：記録モードでは（recordPosition）、緯度経度も PositionEvent で流す。見守りでは流さない（ADR-003 の追記）
  * - 位置の許可がない・おおよその位置だけ許可された（速さが取れない）・端末の位置の機能がオフ、のときは、
  *   計測を止めずに、速さを流さないだけにする（パイプラインは動きだけで判定する）
  *
@@ -16,7 +17,7 @@
 import { Capacitor } from '@capacitor/core'
 import { Geolocation, type Position } from '@capacitor/geolocation'
 import { RelativeMoves } from './relativeMoves.ts'
-import type { SensorListener } from './SensorSource.ts'
+import type { PositionEvent, SensorListener } from './SensorSource.ts'
 
 /**
  * 位置の状態。'pending'：許可を待っている ／ 'on'：受け取っている ／ 'denied'：許可がない ／
@@ -63,6 +64,8 @@ export function speedOf(position: Pick<Position, 'coords'>): number | null {
 export class LocationSource {
   readonly name = 'location'
   info: LocationInfo = newInfo('pending')
+  /** 緯度経度も流すか（記録モードだけ。#185） */
+  recordPosition = false
   private watchId: string | null = null
   private finish: (() => void) | null = null
   /** 距離を出すためだけに、位置を 3点まで持つ（#118・#130）。どこにも渡さない */
@@ -107,6 +110,7 @@ export class LocationSource {
           // 時刻は、届いた時刻で付ける（GPS の時刻は端末の時計と別なので）。1秒ごとの判定には十分
           // 精度（m）は、記録モード（#21）で、速さをどれだけ信じてよいかを見るために一緒に流す
           listener({ kind: 'speed', t, speedMps, accuracyM: position.coords.accuracy, ...move })
+          if (this.recordPosition) listener(positionEvent(t, position))
         },
       )
       // 受け取り始めるのを待つ間に止められていたら、すぐ止める
@@ -125,6 +129,18 @@ export class LocationSource {
     this.finish?.()
     this.finish = null
   }
+}
+
+/** 位置の情報から、記録モードの PositionEvent を作る（#185）。分からない値（null・NaN）は省く */
+export function positionEvent(t: number, position: Pick<Position, 'coords'>): PositionEvent {
+  const { latitude, longitude, accuracy, altitude, heading } = position.coords
+  const event: PositionEvent = { kind: 'position', t, latitude, longitude, accuracyM: accuracy }
+  const known = (v: number | null | undefined): v is number => typeof v === 'number' && Number.isFinite(v)
+  if (known(altitude)) event.altitudeM = altitude
+  if (known(heading)) event.headingDeg = heading
+  const speedMps = speedOf(position)
+  if (speedMps !== null) event.speedMps = speedMps
+  return event
 }
 
 function newInfo(status: LocationStatus): LocationInfo {

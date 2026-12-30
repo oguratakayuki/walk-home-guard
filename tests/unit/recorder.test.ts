@@ -3,6 +3,7 @@
  *
  * [このファイルが担保すること]（Issue #21）
  * - 動き・速さ（と精度）・操作・接近センサー（#37）・音の特徴量・ラベルを、届いた順にためて Recording にできる
+ * - 位置・気圧・衛星（#185）もためる。途中で取り出した分（drain）をつなげても、同じになる
  * - 速さの付いていない位置は残さない（判定で使わないため）。ただし前の位置からの距離があれば残す（#118）
  * - 生の音は、スイッチがオフなら残さない（他人の声を残さない）。オンでも上限の長さで止まり、特徴量は残り続ける
  * - 記録の途中で、増えた分だけを取り出せる（drain）。取り出した分をつなげる（assembleRecording）と、
@@ -43,6 +44,22 @@ describe('Recorder：ためて Recording にする', () => {
     assert.deepEqual(recording.proximity, [{ t: 2.3, device: 'switchbot-presence', state: 'present', sinceChangeSec: 0, rssi: -40 }])
     assert.equal(recording.audioFeatures?.length, 1)
     assert.deepEqual(recording.labels, [{ name: 'transport:foot', startSec: 0, endSec: 2.5 }])
+  })
+
+  it('位置・気圧・衛星（#185）もためる。kind を外して残し、途中で取り出した分をつなげても同じ', () => {
+    const recorder = new Recorder(1000)
+    recorder.onEvent({ kind: 'position', t: 1, latitude: 33.59, longitude: 130.4, accuracyM: 8, speedMps: 1.2 })
+    recorder.onEvent({ kind: 'pressure', t: 1.2, hPa: 1012.5 })
+    const first = recorder.drain()
+    recorder.onEvent({ kind: 'gnss', t: 2, visible: 25, used: 14, meanCn0Used: 31, maxCn0: 42 })
+    const second = recorder.drain()
+    const recording = recorder.toRecording()
+    assert.deepEqual(recording.position, [{ t: 1, latitude: 33.59, longitude: 130.4, accuracyM: 8, speedMps: 1.2 }])
+    assert.deepEqual(recording.pressure, [{ t: 1.2, hPa: 1012.5 }])
+    assert.deepEqual(recording.gnss, [{ t: 2, visible: 25, used: 14, meanCn0Used: 31, maxCn0: 42 }])
+    assert.deepEqual(recorder.counts.position, 1)
+    const assembled = assembleRecording({ sampleRate: 1000, durationSec: recording.durationSec, labels: [] }, [first, second])
+    assert.deepEqual([assembled.position, assembled.pressure, assembled.gnss], [recording.position, recording.pressure, recording.gnss])
   })
 
   it('速さの付いていない位置でも、前の位置からの距離があれば残す（#118：地下で動いたかを見るため）', () => {

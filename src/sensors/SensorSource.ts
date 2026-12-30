@@ -9,7 +9,7 @@
 import type { AudioFeatures } from '../core/audioFeatures.ts'
 import type { HandlingSample } from '../core/handling.ts'
 import type { ProximitySample } from '../core/proximity.ts'
-import type { MotionSample, SpeedSample } from '../core/signals.ts'
+import type { GnssSample, MotionSample, PositionSample, PressureSample, SpeedSample } from '../core/signals.ts'
 
 /** 音のかたまり。マイクからは一定の長さ（例：1024 サンプル）ずつ届く */
 export interface AudioChunk {
@@ -74,7 +74,34 @@ export interface ProximityEvent extends ProximitySample {
   kind: 'proximity'
 }
 
-export type SensorEvent = AudioChunk | AudioFeaturesEvent | MotionEvent | SpeedEvent | HandlingEvent | ProximityEvent | HeartbeatEvent
+/**
+ * 位置（緯度経度）の知らせ（#185）。**記録モードだけ**で流す（DeviceSource の recordPosition）。見守りでは流さない（ADR-003 の追記）
+ */
+export interface PositionEvent extends PositionSample {
+  kind: 'position'
+}
+
+/** 気圧の知らせ（#185）。アプリ版（Android のコード）だけ。1秒に 1回 */
+export interface PressureEvent extends PressureSample {
+  kind: 'pressure'
+}
+
+/** 衛星の受かり方の知らせ（#185）。アプリ版だけ。位置を求めている間、1秒に 1回 */
+export interface GnssEvent extends GnssSample {
+  kind: 'gnss'
+}
+
+export type SensorEvent =
+  | AudioChunk
+  | AudioFeaturesEvent
+  | MotionEvent
+  | SpeedEvent
+  | HandlingEvent
+  | ProximityEvent
+  | PositionEvent
+  | PressureEvent
+  | GnssEvent
+  | HeartbeatEvent
 
 export type SensorListener = (event: SensorEvent) => void
 
@@ -117,5 +144,11 @@ export interface Recording {
   handling?: HandlingSample[]
   /** 接近センサーの知らせ（#37）。ないとき（#37 より前の記録・センサーを使わなかった記録）は、ずっと「分からない」 */
   proximity?: ProximitySample[]
+  /** 位置（緯度経度。#185）。記録モードの #185 より前の記録・合成データにはない */
+  position?: PositionSample[]
+  /** 気圧（#185）。端末に気圧のセンサーがない・ブラウザ版の記録にはない */
+  pressure?: PressureSample[]
+  /** 衛星の受かり方（#185） */
+  gnss?: GnssSample[]
   labels: Label[]
 }

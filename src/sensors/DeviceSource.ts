@@ -14,13 +14,15 @@
  * LocationSource ─ SpeedEvent ───┤
  * HandlingSource ─ HandlingEvent ┼─▶ listener（detect）
  * ProximitySource ─ ProximityEvent ┤（記録モードだけ。#37）
+ * EnvironmentSource ─ Pressure・Gnss ┤（記録モードだけ。アプリ版だけ。#185）
  * 1秒ごと        ─ Heartbeat ────┘
  * ```
  *
  * 接近センサー（外付け。#37・ADR-009）は、使えなくても計測を止めない。届かないことがある前提で扱う。
  */
 import { HandlingSource } from './HandlingSource.ts'
-import { canKeepAlive, startKeepAlive, stopKeepAlive } from './keepAlive.ts'
+import { EnvironmentSource } from './EnvironmentSource.ts'
+import { canKeepAlive, startKeepAlive } from './keepAlive.ts'
 import { LocationSource, type LocationStatus, requestLocationPermission } from './LocationSource.ts'
 import { MicSource } from './MicSource.ts'
 import { MotionSource } from './MotionSource.ts'
@@ -36,26 +38,34 @@ export class DeviceSource implements SensorSource {
   readonly handling = new HandlingSource()
   /** 接近センサー（#37）。使わないとき（記録モード以外）は null。BLE の受け取りは電池を多く使うため */
   readonly proximity: ProximitySource | null
+  /** 気圧と衛星（#185）。記録モードだけ。使わないときは null */
+  readonly environment: EnvironmentSource | null
   /** 位置の許可を求めた結果を、LocationSource に渡す（マイクの許可のあとに決まる） */
   private resolveLocation: ((status: LocationStatus) => void) | null = null
   private timer: number | null = null
-  /** 画面を消しても計測を続ける仕組みを、オンにしようとしたか（停止で戻すため） */
-  private keepingAlive = false
+  /** 画面を消しても計測を続ける仕組みを、やめるための関数（停止で戻すため）。オンにしていなければ null */
+  private releaseKeepAlive: Promise<() => Promise<void>> | null = null
   /**
    * 画面を消しても計測を続けられるか（画面に出す）。'unsupported' はブラウザ（PWA）、'pending' はマイクの許可の前、
    * 'on' はオン、それ以外はオンにできなかった理由
    */
   keepAlive: string = canKeepAlive() ? 'pending' : 'unsupported'
 
-  constructor(sampleRate = 48000, options: { proximity?: boolean } = {}) {
+  /**
+   * @param options.proximity 接近センサーを使う（記録モード。#37）
+   * @param options.recordPosition 緯度経度・気圧・衛星も流す（記録モードだけ。#185。見守りでは使わない。ADR-003 の追記）
+   */
+  constructor(sampleRate = 48000, options: { proximity?: boolean; recordPosition?: boolean } = {}) {
     this.proximity = options.proximity ? new ProximitySource() : null
+    this.environment = options.recordPosition ? new EnvironmentSource() : null
+    this.location.recordPosition = options.recordPosition ?? false
     this.mic = new MicSource(sampleRate, async () => {
       const location = await requestLocationPermission()
       this.resolveLocation?.(location)
       if (!canKeepAlive()) return
       try {
-        this.keepingAlive = true
-        await startKeepAlive({ location: location === 'on' })
+        this.releaseKeepAlive = startKeepAlive({ location: location === 'on' })
+        await this.releaseKeepAlive
         this.keepAlive = 'on'
       } catch (error) {
         // オンにできなくても、画面をつけたままなら計測できる。止めずに、理由を画面に出す
@@ -84,6 +94,7 @@ export class DeviceSource implements SensorSource {
         this.handling.start(listener, startedAtMs),
         // 使わないときは、すぐに終わる Promise を置く（Promise.all の並びをそろえる）
         this.proximity?.start(listener, startedAtMs) ?? Promise.resolve(),
+        this.environment?.start(listener, startedAtMs, locationReady) ?? Promise.resolve(),
       ])
     } catch (error) {
       this.stop()
@@ -99,11 +110,13 @@ export class DeviceSource implements SensorSource {
     this.location.stop()
     this.handling.stop()
     this.proximity?.stop()
+    this.environment?.stop()
     this.resolveLocation = null
-    if (this.keepingAlive) {
-      this.keepingAlive = false
+    if (this.releaseKeepAlive !== null) {
+      const release = this.releaseKeepAlive
+      this.releaseKeepAlive = null
       // 戻せなくても、計測は止まっている。通知が残るだけなので、画面には出さない
-      stopKeepAlive().catch(() => {})
+      release.then((r) => r()).catch(() => {})
     }
   }
 }

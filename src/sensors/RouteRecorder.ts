@@ -3,6 +3,7 @@
  *
  * - 見守りの位置（LocationSource）とは別。見守りは緯度経度を捨てるが、ここは本人が登録を始めたときだけ残す
  * - 点は commuteRoute.ts の shouldKeep で間引き、残すたびに端末の中（routeStore.ts）に保存する
+ * - 間引かない生の点と、気圧・衛星（#185）も一緒に残す。地下で位置が飛ぶ様子を、あとから確かめるため（#186）
  * - 画面を消しても続ける：フォアグラウンドサービス（位置の種類だけ）で、通知に「ルートを登録中」を出す（ADR-004）
  * - 押し忘れ：3時間で止める。登録した場所に着いて 10分動かなければ、画面に「終えますか」を出す
  *
@@ -15,13 +16,15 @@ import {
   finishTrip,
   newTrip,
   type Place,
+  type RawRouteFix,
   type RegisteredTrip,
   type RouteFix,
   shouldAutoStop,
   shouldKeep,
 } from '../core/commuteRoute.ts'
-import { startKeepAlive, stopKeepAlive } from './keepAlive.ts'
-import { requestLocationPermission } from './LocationSource.ts'
+import { subscribeEnvironment } from './EnvironmentSource.ts'
+import { startKeepAlive } from './keepAlive.ts'
+import { requestLocationPermission, speedOf } from './LocationSource.ts'
 import { deleteTrip, saveTrip } from './routeStore.ts'
 
 export interface RouteRecorderState {
@@ -42,6 +45,10 @@ export class RouteRecorder {
   private watchId: string | null = null
   private timer: ReturnType<typeof setInterval> | null = null
   private lastAccuracyM: number | null = null
+  /** 画面を消しても動かす仕組みを、やめるための関数 */
+  private releaseKeepAlive: (() => Promise<void>) | null = null
+  /** 気圧と衛星の受け取りを、やめるための関数 */
+  private stopEnvironment: (() => void) | null = null
   /** 保存を 1つずつ順に行う（前の保存が終わる前に次を書くと、古い中身で上書きされうるため） */
   private saving: Promise<void> = Promise.resolve()
 
@@ -61,21 +68,38 @@ export class RouteRecorder {
   async start(direction: Direction): Promise<void> {
     const permission = await requestLocationPermission()
     if (permission !== 'on') throw new Error(permission === 'denied' ? '位置の許可がありません' : `位置を使えません（${permission}）`)
-    await startKeepAlive({
+    this.releaseKeepAlive = await startKeepAlive({
       location: true,
       microphone: false,
       title: `ルートを登録中（${DIRECTION_TEXT[direction]}）`,
       body: '着いたら、アプリで「登録を終える」を押してください',
     })
-    this.trip = newTrip(direction, Date.now())
+    this.trip = { ...newTrip(direction, Date.now()), rawFixes: [], pressure: [], gnss: [] }
     this.save()
+    // 気圧と衛星（#185）。ブラウザ版・センサーのない端末では、何も届かない。保存は、位置の保存と一緒に行う
+    const environment = await subscribeEnvironment({
+      pressure: (tMs, hPa) => {
+        if (this.trip) this.trip.pressure?.push({ tMs, hPa })
+      },
+      gnss: (tMs, sample) => {
+        if (this.trip) this.trip.gnss?.push({ tMs, ...sample })
+      },
+    })
+    this.stopEnvironment = environment.unsubscribe
     this.watchId = await Geolocation.watchPosition(
       { enableHighAccuracy: true, interval: 1000, minimumUpdateInterval: 1000, maximumAge: 0, timeout: 10000 },
       (position) => {
         if (!position || !this.trip) return
-        const { latitude, longitude, accuracy } = position.coords
+        const { latitude, longitude, accuracy, altitude, heading } = position.coords
         const fix: RouteFix = { tMs: Date.now(), latitude, longitude, accuracyM: accuracy }
         this.lastAccuracyM = accuracy
+        // 間引かない生の点（#185）。分からない値（null）は省く
+        const raw: RawRouteFix = { ...fix }
+        const speedMps = speedOf(position)
+        if (speedMps !== null) raw.speedMps = speedMps
+        if (typeof altitude === 'number') raw.altitudeM = altitude
+        if (typeof heading === 'number' && Number.isFinite(heading)) raw.headingDeg = heading
+        this.trip.rawFixes?.push(raw)
         if (shouldKeep(this.trip.fixes.at(-1), fix)) {
           this.trip = { ...this.trip, fixes: [...this.trip.fixes, fix] }
           this.save()
@@ -113,6 +137,8 @@ export class RouteRecorder {
       this.finish().catch(() => {})
       return
     }
+    // 間引いた点が増えない間（地下・止まっている間）も、生の点と気圧・衛星を保存する
+    this.save()
     this.notify()
   }
 
@@ -138,7 +164,11 @@ export class RouteRecorder {
     this.timer = null
     if (this.watchId !== null) await Geolocation.clearWatch({ id: this.watchId }).catch(() => {})
     this.watchId = null
-    await stopKeepAlive().catch(() => {})
+    this.stopEnvironment?.()
+    this.stopEnvironment = null
+    const release = this.releaseKeepAlive
+    this.releaseKeepAlive = null
+    await release?.().catch(() => {})
   }
 }
 

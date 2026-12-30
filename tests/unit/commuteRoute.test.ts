@@ -125,6 +125,23 @@ describe('confirmTrip：確かめたとき', () => {
     assert.equal(confirmed.segments.length, 1)
   })
 
+  it('間引かない生の点・気圧・衛星（#185）も消す', () => {
+    const fixes = Array.from({ length: 31 }, (_, i) => fix(i * 10, i * 10))
+    const finished = finishTrip({
+      ...newTrip('outbound', 0),
+      fixes,
+      rawFixes: fixes.map((f) => ({ ...f, speedMps: 1 })),
+      pressure: [{ tMs: 0, hPa: 1012 }],
+      gnss: [{ tMs: 0, visible: 20, used: 10, maxCn0: 40 }],
+    })
+    assert.ok(finished)
+    assert.equal(finished.rawFixes?.length, 31) // 終えただけでは残る（書き出して調べられる）
+    const confirmed = confirmTrip(finished)
+    assert.equal(confirmed.rawFixes, undefined)
+    assert.equal(confirmed.pressure, undefined)
+    assert.equal(confirmed.gnss, undefined)
+  })
+
   it('確かめ待ちでなければ、何も変えない', () => {
     const trip = newTrip('outbound', 0)
     assert.equal(confirmTrip(trip), trip)

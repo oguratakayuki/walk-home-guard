@@ -44,6 +44,20 @@ jobs:
         run: go install github.com/protomaps/go-pmtiles@v1.31.2 && npm run fetch:map
       - name: 画面のビルドと、Android のプロジェクトへの写し（cap sync）
         run: npm run build && npx cap sync android
+      # 署名の鍵を固定する（#185）。ランナーごとに作られる鍵だと、APK を上書きで入れられず、入れ直しで端末の中の記録が消える。
+      # 鍵は Secrets（DEBUG_KEYSTORE_BASE64）に置く。デバッグ用の鍵で、リリースの署名には使わない。
+      # Secrets がない（フォークからの PR など）ときは、今までどおりランナーの鍵で作る
+      - name: デバッグ用の署名の鍵を置く
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+            mkdir -p ~/.android
+            echo "$DEBUG_KEYSTORE_BASE64" | base64 -d > ~/.android/debug.keystore
+            echo "固定の鍵で署名します"
+          else
+            echo "::warning::DEBUG_KEYSTORE_BASE64 がないので、ランナーの鍵で署名します（上書きで入れられません）"
+          fi
       # 標準のランナーには Android SDK が入っている。足りない SDK のバージョンは Gradle が自動で取ってくる
       - name: APK（デバッグ版）のビルド
         working-directory: android

@@ -78,6 +78,12 @@ export class PlaybackSource implements SensorSource {
     let handlingIndex = 0
     let proximityIndex = 0
     let nextHeartbeat = 0
+    // 位置・気圧・衛星（#185）。ほかと同じく、時刻の順に混ぜる
+    const extras = [
+      { kind: 'position' as const, rows: this.recording.position ?? [], index: 0 },
+      { kind: 'pressure' as const, rows: this.recording.pressure ?? [], index: 0 },
+      { kind: 'gnss' as const, rows: this.recording.gnss ?? [], index: 0 },
+    ]
 
     while (true) {
       const audioT = audioIndex < audio.length ? audioIndex / sampleRate : Infinity
@@ -87,8 +93,10 @@ export class PlaybackSource implements SensorSource {
       const handlingT = handlingIndex < handling.length ? handling[handlingIndex].t : Infinity
       const proximityT = proximityIndex < proximity.length ? proximity[proximityIndex].t : Infinity
       const heartbeatT = nextHeartbeat <= durationSec ? nextHeartbeat : Infinity
-      const t = Math.min(audioT, featuresT, motionT, speedT, handlingT, proximityT, heartbeatT)
+      const extraT = extras.map((e) => (e.index < e.rows.length ? e.rows[e.index].t : Infinity))
+      const t = Math.min(audioT, featuresT, motionT, speedT, handlingT, proximityT, heartbeatT, ...extraT)
       if (t === Infinity) return
+      const extra = extras.find((_, i) => extraT[i] === t)
 
       // 同じ時刻なら、ハートビート → 音 → 動き → 速さ → 操作 → 接近センサー の順に流す
       if (t === heartbeatT) {
@@ -109,6 +117,10 @@ export class PlaybackSource implements SensorSource {
       } else if (t === handlingT) {
         yield { kind: 'handling', ...handling[handlingIndex] }
         handlingIndex += 1
+      } else if (extra) {
+        // as で、kind と行の組み合わせが正しいと伝える（3種類を同じ書き方で流すため）
+        yield { kind: extra.kind, ...extra.rows[extra.index] } as SensorEvent
+        extra.index += 1
       } else {
         yield { kind: 'proximity', ...proximity[proximityIndex] }
         proximityIndex += 1

@@ -11,6 +11,9 @@
  * | 動き | CSV。見出し `t,ax,ay,az,gx,gy,gz`（列の順は自由）。t は秒、加速度は重力込みの m/s²、ジャイロは度/秒 |
  * | 速さ（任意） | CSV。見出し `t,speedMps`、任意で `accuracyM`・`moveM`・`moveSec`（前の位置からの距離と秒数。#118）・`fromEntryM`・`fromEntrySec`（地下に入った点からの距離と秒数。#130）。-1 は分からない。速さも距離もない位置は残さない |
  * | スマホの操作（任意） | CSV。見出し `t,action`。action は touch・visible・hidden（#103） |
+ * | 位置（任意） | CSV。見出し `t,latitude,longitude,accuracyM`、任意で `altitudeM,headingDeg,speedMps`（空のセルは分からない）。記録モードだけ（#185） |
+ * | 気圧（任意） | CSV。見出し `t,hPa`（#185） |
+ * | 衛星（任意） | CSV。見出し `t,visible,used,meanCn0Used,maxCn0`。meanCn0Used の -1 は分からない（#185） |
  * | ラベル（任意） | CSV。見出し `name,startSec,endSec`（正解の区間・記録中に付けた印。recordingLabels.ts） |
  *
  * 形式を選んだ理由は docs/design/adr-002-sensor-source.md。
@@ -19,7 +22,7 @@
 import type { AudioFeatures } from '../core/audioFeatures.ts'
 import { HANDLING_ACTIONS, type HandlingAction, type HandlingSample } from '../core/handling.ts'
 import type { ProximitySample } from '../core/proximity.ts'
-import type { MotionSample, SpeedSample } from '../core/signals.ts'
+import type { GnssSample, MotionSample, PositionSample, PressureSample, SpeedSample } from '../core/signals.ts'
 import type { Label, Recording } from './SensorSource.ts'
 
 export interface WavAudio {
@@ -307,6 +310,61 @@ export function formatProximityCsv(proximity: readonly ProximitySample[]): strin
   return ['t,device,state,sinceChangeSec,rssi', ...lines].join('\n') + '\n'
 }
 
+const POSITION_COLUMNS = ['t', 'latitude', 'longitude', 'accuracyM'] as const
+/** 位置の CSV の任意の列。分からない値は空のセルにする（高さは負の値もありうるので、-1 を「分からない」に使えない） */
+const POSITION_OPTIONAL = ['altitudeM', 'headingDeg', 'speedMps'] as const
+
+/** 位置の CSV を読む（#185） */
+export function parsePositionCsv(text: string): PositionSample[] {
+  const names = splitCells(splitLines(text)[0]?.line.toLowerCase() ?? '')
+  const optionalIndex = POSITION_OPTIONAL.map((column) => names.indexOf(column.toLowerCase()))
+  return parseCsv(text, POSITION_COLUMNS).map(({ line, values: [t, latitude, longitude, accuracyM], cells }) => {
+    const sample: PositionSample = { t, latitude, longitude, accuracyM }
+    POSITION_OPTIONAL.forEach((column, k) => {
+      const cell = optionalIndex[k] < 0 ? '' : (cells[optionalIndex[k]] ?? '')
+      if (cell === '') return
+      const value = Number(cell)
+      if (!Number.isFinite(value)) throw new Error(`位置の CSV の ${line}行目：${column} が数値でない（${cell}）`)
+      sample[column] = value
+    })
+    return sample
+  })
+}
+
+/** 位置を CSV にする */
+export function formatPositionCsv(position: readonly PositionSample[]): string {
+  const header = [...POSITION_COLUMNS, ...POSITION_OPTIONAL].join(',')
+  const lines = position.map((p) => [p.t, p.latitude, p.longitude, p.accuracyM, ...POSITION_OPTIONAL.map((c) => p[c] ?? '')].join(','))
+  return [header, ...lines].join('\n') + '\n'
+}
+
+/** 気圧の CSV を読む（#185） */
+export function parsePressureCsv(text: string): PressureSample[] {
+  return parseCsv(text, ['t', 'hPa']).map(({ values: [t, hPa] }) => ({ t, hPa }))
+}
+
+/** 気圧を CSV にする */
+export function formatPressureCsv(pressure: readonly PressureSample[]): string {
+  return ['t,hPa', ...pressure.map((p) => `${p.t},${p.hPa}`)].join('\n') + '\n'
+}
+
+const GNSS_COLUMNS = ['t', 'visible', 'used', 'meanCn0Used', 'maxCn0'] as const
+
+/** 衛星の CSV を読む（#185）。meanCn0Used の -1 は「分からない」 */
+export function parseGnssCsv(text: string): GnssSample[] {
+  return parseCsv(text, GNSS_COLUMNS).map(({ values: [t, visible, used, mean, maxCn0] }) => {
+    const sample: GnssSample = { t, visible, used, maxCn0 }
+    if (mean >= 0) sample.meanCn0Used = mean
+    return sample
+  })
+}
+
+/** 衛星の受かり方を CSV にする */
+export function formatGnssCsv(gnss: readonly GnssSample[]): string {
+  const lines = gnss.map((g) => [g.t, g.visible, g.used, g.meanCn0Used ?? -1, g.maxCn0].join(','))
+  return [GNSS_COLUMNS.join(','), ...lines].join('\n') + '\n'
+}
+
 /** 音の特徴量の CSV の見出し（AudioFeatures のキーの順） */
 const AUDIO_FEATURE_COLUMNS = ['t', 'rmsDb', 'centroidHz', 'highRatio', 'fluxDb', 'snrDb'] as const
 
@@ -336,6 +394,9 @@ export interface RecordingFiles {
   speedCsv?: string
   handlingCsv?: string
   proximityCsv?: string
+  positionCsv?: string
+  pressureCsv?: string
+  gnssCsv?: string
   labelsCsv?: string
 }
 
@@ -356,11 +417,14 @@ export function loadRecording(files: RecordingFiles): Recording {
   const speed = files.speedCsv === undefined ? undefined : parseSpeedCsv(files.speedCsv)
   const handling = files.handlingCsv === undefined ? undefined : parseHandlingCsv(files.handlingCsv)
   const proximity = files.proximityCsv === undefined ? undefined : parseProximityCsv(files.proximityCsv)
+  const position = files.positionCsv === undefined ? undefined : parsePositionCsv(files.positionCsv)
+  const pressure = files.pressureCsv === undefined ? undefined : parsePressureCsv(files.pressureCsv)
+  const gnss = files.gnssCsv === undefined ? undefined : parseGnssCsv(files.gnssCsv)
   const labels = files.labelsCsv === undefined ? [] : parseLabelsCsv(files.labelsCsv)
   const sampleRate = wav?.sampleRate ?? FEATURES_ONLY_SAMPLE_RATE
   const audio = wav?.samples ?? new Float32Array(0)
   const durationSec = Math.max(audio.length / sampleRate, audioFeatures?.at(-1)?.t ?? 0, motion.at(-1)?.t ?? 0)
-  return { durationSec, sampleRate, audio, audioFeatures, motion, speed, handling, proximity, labels }
+  return { durationSec, sampleRate, audio, audioFeatures, motion, speed, handling, proximity, position, pressure, gnss, labels }
 }
 
 /** Recording を、ファイルの中身にする。音は 16bit にするので、わずかに丸められる。ないもの（空の音など）は省く */
@@ -372,6 +436,10 @@ export function saveRecording(recording: Recording): RecordingFiles {
   if (recording.handling) files.handlingCsv = formatHandlingCsv(recording.handling)
   // 接近センサーを使わなかった記録（行が 0）では、ファイルを作らない
   if (recording.proximity && recording.proximity.length > 0) files.proximityCsv = formatProximityCsv(recording.proximity)
+  // 位置・気圧・衛星（#185）も、行が 0 ならファイルを作らない（ブラウザ版・センサーのない端末）
+  if (recording.position && recording.position.length > 0) files.positionCsv = formatPositionCsv(recording.position)
+  if (recording.pressure && recording.pressure.length > 0) files.pressureCsv = formatPressureCsv(recording.pressure)
+  if (recording.gnss && recording.gnss.length > 0) files.gnssCsv = formatGnssCsv(recording.gnss)
   return files
 }
 
@@ -383,6 +451,9 @@ export const RECORDING_FILE_NAMES = {
   speedCsv: 'speed.csv',
   handlingCsv: 'handling.csv',
   proximityCsv: 'proximity.csv',
+  positionCsv: 'position.csv',
+  pressureCsv: 'pressure.csv',
+  gnssCsv: 'gnss.csv',
   labelsCsv: 'labels.csv',
 } as const satisfies Record<keyof RecordingFiles, string>
 

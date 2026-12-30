@@ -9,6 +9,9 @@
  * | 接近センサー（後ろの人を検知しているか） | 入力のイベント（proximity。#37）。機器の番号（MAC アドレス）は持たない。届かない間は行がない | proximity.csv |
  * | 音の特徴量（0.5秒ごと） | 判定の結果（PipelineTick の audio）。音の時計にそろえ済みの値 | audio-features.csv |
  * | 生の音（スイッチがオンのときだけ・上限つき） | 入力のイベント（audio）。共通の時計にそろえてからためる | audio.wav |
+ * | 位置（緯度経度・精度・高さ・向き・速さ） | 入力のイベント（position。#185）。記録モードだけ。見守りでは流れない | position.csv |
+ * | 気圧 | 入力のイベント（pressure。#185）。アプリ版だけ | pressure.csv |
+ * | 衛星の受かり方 | 入力のイベント（gnss。#185）。アプリ版だけ | gnss.csv |
  * | ラベル（区間と印） | 記録中のボタン（recordingLabels.ts） | labels.csv |
  *
  * 生の音は、ふつうは残さない（他人の声を残さないため。CLAUDE.md）。自分の声か、人のいない場所で試すときだけ、
@@ -20,7 +23,7 @@ import type { AudioFeatures } from '../core/audioFeatures.ts'
 import type { HandlingSample } from '../core/handling.ts'
 import type { PipelineTick } from '../core/pipeline.ts'
 import type { ProximitySample } from '../core/proximity.ts'
-import type { MotionSample, SpeedSample } from '../core/signals.ts'
+import type { GnssSample, MotionSample, PositionSample, PressureSample, SpeedSample } from '../core/signals.ts'
 import { AudioAligner } from './audioAlign.ts'
 import { LabelTimeline } from './recordingLabels.ts'
 import type { Label, Recording, SensorEvent } from './SensorSource.ts'
@@ -44,6 +47,9 @@ export class Recorder {
   private readonly speed: SpeedSample[] = []
   private readonly handling: HandlingSample[] = []
   private readonly proximity: ProximitySample[] = []
+  private readonly position: PositionSample[] = []
+  private readonly pressure: PressureSample[] = []
+  private readonly gnss: GnssSample[] = []
   private readonly audioFeatures: AudioFeatures[] = []
   /** 生の音。16bit 整数で持つ（Float32 の半分の大きさ）。足りなくなったら、倍の大きさに作り直す */
   private raw = new Int16Array(0)
@@ -52,7 +58,7 @@ export class Recorder {
   /** これまでに届いたイベントの、いちばん新しい時刻 */
   private lastT = 0
   /** drain() で、どこまで取り出したか */
-  private drained: ChunkStart = { motion: 0, speed: 0, handling: 0, proximity: 0, audioFeatures: 0, raw: 0 }
+  private drained: ChunkStart = EMPTY_START
 
   constructor(sampleRate: number, options: RecorderOptions = {}) {
     this.sampleRate = sampleRate
@@ -67,10 +73,22 @@ export class Recorder {
   }
 
   /** ためた量。画面に出す（記録が進んでいるか・生の音が上限に達したか） */
-  get counts(): { motion: number; speed: number; audioFeatures: number; rawAudioSec: number; rawAudioFull: boolean } {
+  get counts(): {
+    motion: number
+    speed: number
+    position: number
+    pressure: number
+    gnss: number
+    audioFeatures: number
+    rawAudioSec: number
+    rawAudioFull: boolean
+  } {
     return {
       motion: this.motion.length,
       speed: this.speed.length,
+      position: this.position.length,
+      pressure: this.pressure.length,
+      gnss: this.gnss.length,
       audioFeatures: this.audioFeatures.length,
       rawAudioSec: this.rawLength / this.sampleRate,
       rawAudioFull: this.keepRawAudio && this.rawLength >= this.maxRawSamples,
@@ -95,6 +113,20 @@ export class Recorder {
       case 'proximity':
         this.proximity.push(withoutKind(event))
         break
+      case 'position': {
+        // { kind, ...rest } で kind を外す（Ruby の hash.except(:kind)）
+        const { kind: _kind, ...sample } = event
+        this.position.push(sample)
+        break
+      }
+      case 'pressure':
+        this.pressure.push({ t: event.t, hPa: event.hPa })
+        break
+      case 'gnss': {
+        const { kind: _kind, ...sample } = event
+        this.gnss.push(sample)
+        break
+      }
       case 'audio':
         if (this.keepRawAudio) for (const block of this.aligner.align(event.t, event.samples)) this.appendRaw(block)
         break
@@ -109,7 +141,7 @@ export class Recorder {
   /** ここまでの記録を Recording にする。今の区間は、最後のイベントの時刻までとする */
   toRecording(): Recording {
     return assembleRecording({ sampleRate: this.sampleRate, durationSec: this.lastT, labels: this.labels.labels(this.lastT) }, [
-      this.chunkFrom({ motion: 0, speed: 0, handling: 0, proximity: 0, audioFeatures: 0, raw: 0 }),
+      this.chunkFrom(EMPTY_START),
     ])
   }
 
@@ -124,6 +156,9 @@ export class Recorder {
       speed: this.speed.length,
       handling: this.handling.length,
       proximity: this.proximity.length,
+      position: this.position.length,
+      pressure: this.pressure.length,
+      gnss: this.gnss.length,
       audioFeatures: this.audioFeatures.length,
       raw: this.rawLength,
     }
@@ -136,6 +171,9 @@ export class Recorder {
       speed: this.speed.slice(from.speed),
       handling: this.handling.slice(from.handling),
       proximity: this.proximity.slice(from.proximity),
+      position: this.position.slice(from.position),
+      pressure: this.pressure.slice(from.pressure),
+      gnss: this.gnss.slice(from.gnss),
       audioFeatures: this.audioFeatures.slice(from.audioFeatures),
       // slice は中身を写した新しい配列を作る（subarray は元と同じ領域を指すので、あとで書き換わる）
       rawAudio: this.raw.slice(from.raw, this.rawLength),
@@ -162,9 +200,14 @@ interface ChunkStart {
   speed: number
   handling: number
   proximity: number
+  position: number
+  pressure: number
+  gnss: number
   audioFeatures: number
   raw: number
 }
+
+const EMPTY_START: ChunkStart = { motion: 0, speed: 0, handling: 0, proximity: 0, position: 0, pressure: 0, gnss: 0, audioFeatures: 0, raw: 0 }
 
 /** 記録の一部（drain() で取り出した分）。生の音は 16bit 整数のまま持つ */
 export interface RecordingChunk {
@@ -174,6 +217,10 @@ export interface RecordingChunk {
   handling?: HandlingSample[]
   /** #37 より前に端末に保存した記録の一部には、ない */
   proximity?: ProximitySample[]
+  /** #185 より前に端末に保存した記録の一部には、ない */
+  position?: PositionSample[]
+  pressure?: PressureSample[]
+  gnss?: GnssSample[]
   audioFeatures: AudioFeatures[]
   rawAudio: Int16Array
 }
@@ -208,6 +255,9 @@ export function assembleRecording(meta: RecordingMeta, chunks: readonly Recordin
     // `?? []` は、ないとき（#103 より前に保存した一部）に空の配列を使う。Ruby の `c.handling || []`
     handling: chunks.flatMap((c) => c.handling ?? []),
     proximity: chunks.flatMap((c) => c.proximity ?? []),
+    position: chunks.flatMap((c) => c.position ?? []),
+    pressure: chunks.flatMap((c) => c.pressure ?? []),
+    gnss: chunks.flatMap((c) => c.gnss ?? []),
     labels: meta.labels,
   }
 }

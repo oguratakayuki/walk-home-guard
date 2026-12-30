@@ -11,6 +11,7 @@
  * - 記録モード（#21）のファイル：速さ（精度つき・なし、前の位置からの距離と秒数つき。#118）と音の特徴量の CSV が往復で戻る。生の音がなく、特徴量だけでも読める。
  *   どちらもなければ止まる。ファイル名（先頭に日時が付いていてもよい）で、どのファイルかを見分けられる
  * - 接近センサーの CSV（#37）：往復で戻る。分からない値（-1）は「なし」に戻る。知らせが1つもなければファイルを作らない
+ * - 位置・気圧・衛星の CSV（#185）：往復で戻る。位置の分からない値（空のセル）・衛星の -1 は「なし」に戻る。行がなければファイルを作らない
  *
  * 単体テスト：手で組み立てたバイト列・文字列で、形式の扱いを確かめる。
  * 読み込んだ録音を流して、合成データと同じ判定になるかは、結合テスト tests/integration/replay.test.ts で確かめる。
@@ -26,7 +27,13 @@ import {
   formatSpeedCsv,
   formatHandlingCsv,
   formatProximityCsv,
+  formatGnssCsv,
+  formatPositionCsv,
+  formatPressureCsv,
   loadRecording,
+  parseGnssCsv,
+  parsePositionCsv,
+  parsePressureCsv,
   namedRecordingFiles,
   parseAudioFeaturesCsv,
   parseSpeedCsv,
@@ -351,6 +358,45 @@ describe('記録モードのファイル（#21）：速さ・音の特徴量', (
     assert.equal(recordingFileKind('x_audio-features.csv'), 'audioFeaturesCsv')
     assert.equal(recordingFileKind('audio.wav'), 'wav')
     assert.equal(recordingFileKind('notes.txt'), null)
+  })
+})
+
+describe('記録モードのファイル（#185）：位置・気圧・衛星', () => {
+  it('位置：書いて読むと戻る。分からない高さ・向き・速さは空のセルで、読むと「なし」に戻る。負の高さも残る', () => {
+    const position = [
+      { t: 1, latitude: 33.59, longitude: 130.4, accuracyM: 8, altitudeM: -2.5, headingDeg: 90, speedMps: 1.3 },
+      { t: 2, latitude: 33.5901, longitude: 130.4002, accuracyM: 35 },
+    ]
+    const csv = formatPositionCsv(position)
+    assert.equal(csv.split('\n')[2], '2,33.5901,130.4002,35,,,')
+    assert.deepEqual(parsePositionCsv(csv), position)
+  })
+
+  it('気圧と衛星：書いて読むと戻る。使った衛星がない（-1）は、平均の強さを「なし」に戻す', () => {
+    const pressure = [{ t: 0.5, hPa: 1012.25 }, { t: 1.5, hPa: 1013.5 }]
+    assert.deepEqual(parsePressureCsv(formatPressureCsv(pressure)), pressure)
+    const gnss = [{ t: 1, visible: 31, used: 18, meanCn0Used: 33.5, maxCn0: 44 }, { t: 2, visible: 12, used: 0, maxCn0: 21 }]
+    assert.deepEqual(parseGnssCsv(formatGnssCsv(gnss)), gnss)
+  })
+
+  it('Recording の往復：3つとも戻る。行がない（ブラウザ版の記録）ならファイルを作らない', () => {
+    const base = { durationSec: 2, sampleRate: 48000, audio: new Float32Array(0), audioFeatures: [], motion: [], labels: [] }
+    const full = {
+      ...base,
+      position: [{ t: 1, latitude: 33.59, longitude: 130.4, accuracyM: 8 }],
+      pressure: [{ t: 1, hPa: 1012 }],
+      gnss: [{ t: 1, visible: 20, used: 10, meanCn0Used: 30, maxCn0: 40 }],
+    }
+    const files = saveRecording(full)
+    const loaded = loadRecording(files)
+    assert.deepEqual(loaded.position, full.position)
+    assert.deepEqual(loaded.pressure, full.pressure)
+    assert.deepEqual(loaded.gnss, full.gnss)
+    const empty = saveRecording({ ...base, position: [], pressure: [], gnss: [] })
+    assert.equal(empty.positionCsv, undefined)
+    assert.equal(empty.pressureCsv, undefined)
+    assert.equal(empty.gnssCsv, undefined)
+    assert.equal(recordingFileKind('2026-12-30_0805_position.csv'), 'positionCsv')
   })
 })
 

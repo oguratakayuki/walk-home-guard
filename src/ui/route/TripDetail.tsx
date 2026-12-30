@@ -10,11 +10,15 @@
  * - 移動手段を押すと、選び直せる（直した区間は「直した」と出し、推測し直しても変えない）
  * - 「確かめた」を押すと、生の点を消して、間引いた線と区間だけを残す（confirmTrip）
  * - 区間に分けるのは #176。それまでは、登録 1回が 1つの区間になる
+ * - 「書き出す（開発用）」で、生の点・気圧・衛星を JSON にして共有シートで出す（#185）
  */
+import { useState } from 'react'
 import type { Place, RegisteredTrip, TransportMode } from '../../core/commuteRoute.ts'
 import { placeNear, tripPath } from '../../core/commuteRoute.ts'
 import { DIRECTION_TEXT, clockText, distanceText, durationText, MODE_TEXT, timeText } from './routeText.ts'
 import { LazyRouteMap as RouteMap } from './LazyRouteMap.tsx'
+import { exportRecordingFiles } from '../../sensors/recordingExport.ts'
+import { tripExportFile } from './tripExport.ts'
 
 interface Props {
   trip: RegisteredTrip
@@ -35,6 +39,15 @@ export function TripDetail({ trip, places, busy, onMode, onConfirm, onDelete, on
   const to = placeNear(places, path.at(-1))
   const first = trip.segments[0]
   const last = trip.segments.at(-1)
+  const [exportMessage, setExportMessage] = useState('')
+
+  const exportTrip = () => {
+    setExportMessage('…')
+    exportRecordingFiles([tripExportFile(trip, places, Date.now())], 'ルートの登録')
+      .then(() => setExportMessage('書き出しました（共有シートで送り先を選んだ場合）'))
+      .catch((e: unknown) => setExportMessage(`書き出せませんでした：${e instanceof Error ? e.message : String(e)}`))
+  }
+  const rawCount = trip.rawFixes?.length ?? trip.fixes.length
 
   return (
     <div className="trip-detail">
@@ -69,7 +82,9 @@ export function TripDetail({ trip, places, busy, onMode, onConfirm, onDelete, on
 
       {trip.state === 'unconfirmed' ? (
         <>
-          <p className="note">道と移動手段が合っていれば「確かめた」を押してください。時刻の付いた点を消し、間引いた線だけを残します。</p>
+          <p className="note">
+            道と移動手段が合っていれば「確かめた」を押してください。時刻の付いた点を消し、間引いた線だけを残します。調べたいときは、先に「書き出す」を押してください（確かめたあとは、生の点を書き出せません）。
+          </p>
           <button type="button" className="guard-start" disabled={busy} onClick={onConfirm}>
             確かめた
           </button>
@@ -78,6 +93,9 @@ export function TripDetail({ trip, places, busy, onMode, onConfirm, onDelete, on
         <p className="note">普段の道が 2本あるときは、もう 1本も登録してください。登録していない道は「いつもと違う」とされます。</p>
       )}
       <div className="controls">
+        <button type="button" disabled={busy} onClick={exportTrip}>
+          書き出す（開発用）
+        </button>
         <button type="button" disabled={busy} onClick={onDelete}>
           この移動を消す
         </button>
@@ -85,6 +103,9 @@ export function TripDetail({ trip, places, busy, onMode, onConfirm, onDelete, on
           一覧に戻る
         </button>
       </div>
+      <p className="note">
+        生の点 {rawCount}個・気圧 {trip.pressure?.length ?? 0}回・衛星 {trip.gnss?.length ?? 0}回{exportMessage && `／${exportMessage}`}
+      </p>
     </div>
   )
 }

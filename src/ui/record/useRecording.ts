@@ -88,8 +88,9 @@ export function useRecording(onSaved: () => void): RecordingControl {
   const start = useCallback(
     ({ keepRawAudio }: { keepRawAudio: boolean }) => {
       // 実機：ボタンを押した直後にマイクを始める（間に待ちを挟むと、ブラウザが音を始めさせないことがある）
-      // 記録モードでは、接近センサー（BLE の画面で登録した自分のセンサー）も記録する（#37）
-      const source = new DeviceSource(undefined, { proximity: true })
+      // 記録モードでは、接近センサー（BLE の画面で登録した自分のセンサー）も記録する（#37）。
+      // 緯度経度・気圧・衛星も記録する（#185。PM 2026-12-30。見守りでは記録しない。ADR-003 の追記）
+      const source = new DeviceSource(undefined, { proximity: true, recordPosition: true })
       const rec = new Recorder(source.sampleRate, { keepRawAudio })
       const pipeline = new DetectionPipeline(source.sampleRate)
       sourceRef.current = source

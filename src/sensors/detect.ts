@@ -60,6 +60,11 @@ export function detect(
       case 'proximity':
         // 接近センサー（#37）は、まだ判定に使わない。記録して、止まっている間の検知が当てになるかを確かめてから決める（案A）
         break
+      case 'position':
+      case 'pressure':
+      case 'gnss':
+        // 位置・気圧・衛星（#185）は、まだ警戒の判定に使わない。地下の判定（#186）は、登録した移動の側で使う
+        break
       case 'heartbeat': {
         const { changed, ...state } = health.check(event.t)
         if (changed) onHealth?.(state)

@@ -110,7 +110,8 @@ export function RecordView({ onRecordingChange, onOpen }: Props) {
         <section className="rec-banner" aria-live="polite">
           <strong>● 記録中 {clock(recorder.elapsedSec)}</strong>
           <span>
-            記録しているもの：動き（{counts.motion}）・速さと精度（{counts.speed}）・音の特徴量（{counts.audioFeatures}）／生の音：
+            記録しているもの：動き（{counts.motion}）・速さと精度（{counts.speed}）・位置（{counts.position}）・気圧（{counts.pressure}）・衛星（
+            {counts.gnss}）・音の特徴量（{counts.audioFeatures}）／生の音：
             {keepRawAudio ? `オン（${Math.round(counts.rawAudioSec)}秒${counts.rawAudioFull ? '・上限に達しました' : ''}）` : 'オフ'}
           </span>
           <span>
@@ -121,7 +122,7 @@ export function RecordView({ onRecordingChange, onOpen }: Props) {
       )}
 
       <p className="note">
-        開発者向け：実機で、判定の調整に使うデータを記録します。緯度経度は記録しません。記録は端末の中に保存し、「書き出す」を押したときだけ外に出します。
+        開発者向け：実機で、判定の調整に使うデータを記録します。緯度経度・気圧・衛星の受かり方も記録します（#185）。記録は端末の中に保存し、「書き出す」を押したときだけ外に出します。書き出したファイルには、家や勤め先の場所が入ります。
       </p>
 
       <section className="controls">

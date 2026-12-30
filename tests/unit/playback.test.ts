@@ -49,6 +49,19 @@ describe('PlaybackSource：流れる内容', () => {
     for (let i = 1; i < events.length; i++) assert.ok(events[i].t >= events[i - 1].t)
   })
 
+  it('位置・気圧・衛星（#185）も、時刻の順に、ほかのイベントの間に挟まって届く', async () => {
+    const extra = {
+      position: [{ t: 0.3, latitude: 33.59, longitude: 130.4, accuracyM: 8 }],
+      pressure: [{ t: 0.3, hPa: 1012 }, { t: 1.3, hPa: 1013 }],
+      gnss: [{ t: 2.2, visible: 20, used: 9, maxCn0: 35 }],
+    }
+    const events: SensorEvent[] = []
+    await new PlaybackSource('test', { ...recording, ...extra }, { speed: Infinity }).start((e) => events.push(e))
+    const kinds = events.flatMap((e) => (e.kind === 'position' || e.kind === 'pressure' || e.kind === 'gnss' ? [`${e.kind}@${e.t}`] : []))
+    assert.deepEqual(kinds, ['position@0.3', 'pressure@0.3', 'pressure@1.3', 'gnss@2.2'])
+    for (let i = 1; i < events.length; i++) assert.ok(events[i].t >= events[i - 1].t)
+  })
+
   it('イベントの時刻は、前のイベントより前に戻らない', async () => {
     const events = await playAll()
     for (let i = 1; i < events.length; i++) assert.ok(events[i].t >= events[i - 1].t)

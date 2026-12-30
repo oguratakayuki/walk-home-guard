@@ -27,6 +27,31 @@ export interface RouteFix extends LatLon {
   accuracyM: number
 }
 
+/**
+ * 間引かずに残す生の点（#185）。地下で位置が飛ぶ様子を、あとから確かめる（#186）。確かめたら消す
+ */
+export interface RawRouteFix extends RouteFix {
+  /** GPS がはかった速さ（m/s）。分からなければ省く */
+  speedMps?: number
+  altitudeM?: number
+  headingDeg?: number
+}
+
+/** 気圧の 1回分（#185）。時刻は Date.now() の値 */
+export interface RoutePressure {
+  tMs: number
+  hPa: number
+}
+
+/** 衛星の受かり方の 1回分（#185）。項目は core/signals.ts の GnssSample と同じ（t の代わりに tMs） */
+export interface RouteGnss {
+  tMs: number
+  visible: number
+  used: number
+  meanCn0Used?: number
+  maxCn0: number
+}
+
 /** 家・勤め先など、本人が名前を付けた場所（ADR-011 の 2・5） */
 export interface Place extends LatLon {
   id: string
@@ -53,8 +78,12 @@ export interface RegisteredTrip {
   /** 終えた時刻。登録中は null */
   endedAtMs: number | null
   state: TripState
-  /** 登録の間の生の点。確かめたら空にする */
+  /** 登録の間の生の点（10秒か 20m ごとに間引いたもの）。確かめたら空にする */
   fixes: RouteFix[]
+  /** 間引かない生の点・気圧・衛星（#185）。#185 より前の登録にはない。確かめたら消す（ADR-011 の 2） */
+  rawFixes?: RawRouteFix[]
+  pressure?: RoutePressure[]
+  gnss?: RouteGnss[]
   /** 確かめたあとに残す、10m で間引いた線 */
   line: LatLon[]
   segments: RouteSegment[]
@@ -172,7 +201,8 @@ export function simplifyLatLon(points: readonly LatLon[], tolM = LINE_TOLERANCE_
  */
 export function confirmTrip(trip: RegisteredTrip): RegisteredTrip {
   if (trip.state !== 'unconfirmed') return trip
-  return { ...trip, state: 'confirmed', line: simplifyLatLon(trip.fixes), fixes: [] }
+  // { ...trip, a: x } は、trip を写して a だけ変える（Ruby の trip.merge(a: x)）。rawFixes などは undefined にして消す
+  return { ...trip, state: 'confirmed', line: simplifyLatLon(trip.fixes), fixes: [], rawFixes: undefined, pressure: undefined, gnss: undefined }
 }
 
 /** 家・勤め先を、今の位置に置く（同じ id があれば置き換える） */
