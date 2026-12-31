@@ -5,6 +5,7 @@
  * - 外の地図の絵（タイル）を読む設定は置かない。読むのは mapSource.ts の地図のファイルだけ
  * - 家・勤め先は、絵のファイルを使わない丸の印（circleMarker）で描く。Leaflet の既定の印は、画像のファイルを探すため
  * - 地図を長押しすると、その場所を onLongPress で知らせる（家・勤め先を置く）
+ * - 地下・電波の弱い区間（#186）は、点を使わず、前後を点線でつなぐ
  *
  * Leaflet は React の外で地図を作り変える（DOM を直接さわる）ので、useEffect の中で作り、消えるときに片付ける。
  * Rails でいえば、Stimulus の connect と disconnect にあたる。
@@ -15,11 +16,12 @@ import { leafletLayer } from 'protomaps-leaflet'
 import { useEffect, useRef, useState } from 'react'
 import type { LatLon } from '../../core/geo.ts'
 import type { Place } from '../../core/commuteRoute.ts'
+import type { PathDrawing } from '../../core/underground.ts'
 import { MAP_ATTRIBUTION, MAP_CENTER, MAP_ZOOM, openMap } from './mapSource.ts'
 
 interface Props {
-  /** 描く線（なければ線を描かない） */
-  path?: readonly LatLon[]
+  /** 描く線：実線の切れ端と点線（なければ線を描かない）。描き直しを減らすため、呼ぶ側で useMemo する */
+  drawing?: PathDrawing
   places: readonly Place[]
   /** 長押しで置く途中の場所（「ここを家にする」を出すため） */
   pending?: LatLon | null
@@ -28,7 +30,7 @@ interface Props {
 
 const toLatLng = (p: LatLon): L.LatLngTuple => [p.latitude, p.longitude]
 
-export function RouteMap({ path, places, pending, onLongPress }: Props) {
+export function RouteMap({ drawing, places, pending, onLongPress }: Props) {
   // div の場所を覚える箱。Leaflet に「ここに地図を作る」と渡す
   const elementRef = useRef<HTMLDivElement | null>(null)
   const mapRef = useRef<L.Map | null>(null)
@@ -77,13 +79,20 @@ export function RouteMap({ path, places, pending, onLongPress }: Props) {
       L.circleMarker(toLatLng(place), { radius: 6, color: '#1f3a5f', fillOpacity: 1 }).bindTooltip(place.name, { permanent: true }).addTo(overlay)
     }
     if (pending) L.circleMarker(toLatLng(pending), { radius: 8, color: '#c0392b', fillOpacity: 0.6 }).addTo(overlay)
-    if (path && path.length >= 2) {
-      const line = L.polyline(path.map(toLatLng), { color: '#c0392b', weight: 4 }).addTo(overlay)
-      map.fitBounds(line.getBounds(), { padding: [24, 24] })
+    const pieces = drawing?.solid.filter((piece) => piece.length >= 2) ?? []
+    const gaps = drawing?.dashed ?? []
+    if (pieces.length > 0 || gaps.length > 0) {
+      // 実線は切れ端ごとに、点線は dashArray（線 8px・すき間 8px）で描く
+      const lines = [
+        ...pieces.map((piece) => L.polyline(piece.map(toLatLng), { color: '#c0392b', weight: 4 })),
+        ...gaps.map(([a, b]) => L.polyline([toLatLng(a), toLatLng(b)], { color: '#c0392b', weight: 3, dashArray: '8 8' })),
+      ]
+      lines.forEach((line) => line.addTo(overlay))
+      map.fitBounds(L.featureGroup(lines).getBounds(), { padding: [24, 24] })
     } else if (places[0]) {
       map.setView(toLatLng(places[0]), 15)
     }
-  }, [path, places, pending])
+  }, [drawing, places, pending])
 
   return (
     <div className="route-map-wrap">

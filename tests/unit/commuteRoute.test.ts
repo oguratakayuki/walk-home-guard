@@ -29,6 +29,7 @@ import {
   shouldKeep,
   simplifyLatLon,
   trimStationaryTail,
+  tripDrawing,
   tripPath,
 } from '../../src/core/commuteRoute.ts'
 import { distanceM } from '../../src/core/geo.ts'
@@ -184,5 +185,47 @@ describe('タイムラインと地図（#177）', () => {
     assert.equal(fixed.segments[0].mode, 'walk')
     assert.equal(fixed.segments[0].modeBy, 'user')
     assert.equal(setSegmentMode(finished, 5, 'bus'), finished)
+  })
+})
+
+describe('地下・電波の弱い区間（#186）：終えたとき・確かめたとき', () => {
+  /**
+   * 北へ歩く → 60秒途切れる → 東へ 1km 飛んだ点 → 60秒途切れる → 北へ 1000m 先で歩く、の登録。
+   * 2026-12-30 の地下鉄の形を小さくしたもの（位置は架空）
+   */
+  function tripWithJump() {
+    const fixes: RouteFix[] = []
+    for (let t = 0; t <= 60; t += 10) fixes.push(fix(t * 1.3, t))
+    const jumped = fix(500, 120)
+    fixes.push({ ...jumped, longitude: jumped.longitude + 0.011 }) // 東へ約 1km
+    for (let t = 180; t <= 240; t += 10) fixes.push(fix(1000 + (t - 180) * 1.3, t))
+    return { ...newTrip('outbound', 0), fixes }
+  }
+
+  it('終えたとき：区間を残し、長さは飛んだ点を足さずに、区間をまっすぐに測る', () => {
+    const finished = finishTrip(tripWithJump())
+    assert.ok(finished)
+    assert.equal(finished.weakSpans?.length, 1)
+    assert.deepEqual([finished.weakSpans![0].startMs, finished.weakSpans![0].endMs], [60_000, 180_000])
+    // 歩き 78m ＋ まっすぐ 922m ＋ 歩き 78m。飛んだ点を足すと 2km を超える
+    const m = finished.segments[0].distanceM
+    assert.ok(m > 1000 && m < 1150, `${m}m`)
+  })
+
+  it('確かめたとき：飛んだ点を線に使わず、点線の所（dashedAfter）を残す。開き直しても、同じ形に描ける', () => {
+    const confirmed = confirmTrip(finishTrip(tripWithJump())!)
+    assert.equal(confirmed.fixes.length, 0)
+    assert.equal(confirmed.dashedAfter?.length, 1)
+    const drawing = tripDrawing(confirmed)
+    assert.equal(drawing.dashed.length, 1)
+    assert.equal(drawing.solid.length, 2)
+    // 飛んだ点（東へ 1km）は、線のどこにもない
+    assert.ok(confirmed.line.every((p) => Math.abs(p.longitude - ORIGIN.longitude) < 0.001))
+  })
+
+  it('#186 より前に登録した移動（区間を持たない）も、確かめる前なら点から求めて描く', () => {
+    const finished = finishTrip(tripWithJump())!
+    const old = { ...finished, weakSpans: undefined }
+    assert.equal(tripDrawing(old).dashed.length, 1)
   })
 })

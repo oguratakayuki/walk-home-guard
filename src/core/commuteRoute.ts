@@ -14,6 +14,7 @@
  */
 import { distanceM, type LatLon } from './geo.ts'
 import { simplify, toLocal } from './routeDeviation.ts'
+import { drawingDistanceM, findWeakSpans, type PathDrawing, splitPath, type WeakSpan } from './underground.ts'
 
 export type Direction = 'outbound' | 'return'
 
@@ -86,6 +87,10 @@ export interface RegisteredTrip {
   gnss?: RouteGnss[]
   /** 確かめたあとに残す、10m で間引いた線 */
   line: LatLon[]
+  /** line[i] から line[i + 1] を点線で描く i（地下・電波の弱い区間をまたぐ所、#186）。#186 より前の線にはない */
+  dashedAfter?: number[]
+  /** 位置が当てにならない区間（#186）。登録を終えたときに求める。時刻だけなので、確かめたあとも残す */
+  weakSpans?: WeakSpan[]
   segments: RouteSegment[]
 }
 
@@ -174,13 +179,34 @@ export function finishTrip(trip: RegisteredTrip): RegisteredTrip | null {
   if (fixes.length < 2) return null
   const startMs = fixes[0].tMs
   const endMs = fixes[fixes.length - 1].tMs
+  const weakSpans = tripWeakSpans({ ...trip, fixes })
+  // 長さは、地下・電波の弱い区間をまっすぐに測る（飛んだ点を足すと、2026-12-30 の行きは 8.1km が 4.1km になる）
+  const distance = drawingDistanceM(splitPath(fixes, weakSpans))
   return {
     ...trip,
     state: 'unconfirmed',
     endedAtMs: endMs,
     fixes,
-    segments: [{ startMs, endMs, mode: 'unknown', modeBy: 'inferred', distanceM: pathDistanceM(fixes) }],
+    weakSpans,
+    segments: [{ startMs, endMs, mode: 'unknown', modeBy: 'inferred', distanceM: distance }],
   }
+}
+
+/**
+ * 位置が当てにならない区間（#186）。生の点（#185）があれば、それで求める（1秒ごとなので、途切れが細かく分かる）。
+ * 区間は、間引いた点の時刻にそろえる（地図に描くのは、間引いた点のため）
+ */
+export function tripWeakSpans(trip: RegisteredTrip): WeakSpan[] {
+  const points = trip.rawFixes && trip.rawFixes.length >= 2 ? trip.rawFixes : trip.fixes
+  const spans = findWeakSpans(points, trip.gnss ?? [], trip.pressure ?? [])
+  return spans.map((s) => ({ ...s, ...snapSpan(s, trip.fixes) }))
+}
+
+/** 区間の始まり・終わりを、間引いた点の時刻にそろえる（前で最後・後で最初の点） */
+function snapSpan(span: WeakSpan, fixes: readonly RouteFix[]): { startMs: number; endMs: number } {
+  const before = fixes.findLast((f) => f.tMs <= span.startMs)
+  const after = fixes.find((f) => f.tMs >= span.endMs)
+  return { startMs: before?.tMs ?? span.startMs, endMs: after?.tMs ?? span.endMs }
 }
 
 /** 緯度経度の線を、10m で間引く。平面に直して simplify（#111）にかけ、残った点の元の緯度経度を返す */
@@ -201,8 +227,27 @@ export function simplifyLatLon(points: readonly LatLon[], tolM = LINE_TOLERANCE_
  */
 export function confirmTrip(trip: RegisteredTrip): RegisteredTrip {
   if (trip.state !== 'unconfirmed') return trip
-  // { ...trip, a: x } は、trip を写して a だけ変える（Ruby の trip.merge(a: x)）。rawFixes などは undefined にして消す
-  return { ...trip, state: 'confirmed', line: simplifyLatLon(trip.fixes), fixes: [], rawFixes: undefined, pressure: undefined, gnss: undefined }
+  // { ...trip, a: x } は、trip を写して a だけ変える（Ruby の trip.merge(a: x)）。rawFixes などは undefined にして消す。
+  // 地下・電波の弱い区間の点は線に使わない（#186）
+  // 実線の切れ端ごとに間引き、つなぐ。切れ端の境目（点線の所）は、間引きで消えないよう切れ端の端に置く
+  const drawing = splitPath(trip.fixes, trip.weakSpans ?? tripWeakSpans(trip))
+  const line: LatLon[] = []
+  const dashedAfter: number[] = []
+  drawing.solid.forEach((piece, i) => {
+    if (i > 0) dashedAfter.push(line.length - 1)
+    line.push(...simplifyLatLon(piece))
+  })
+  return {
+    ...trip,
+    state: 'confirmed',
+    line,
+    dashedAfter,
+    weakSpans: trip.weakSpans ?? tripWeakSpans(trip),
+    fixes: [],
+    rawFixes: undefined,
+    pressure: undefined,
+    gnss: undefined,
+  }
 }
 
 /** 家・勤め先を、今の位置に置く（同じ id があれば置き換える） */
@@ -215,6 +260,25 @@ export function placeAt(id: string, name: string, at: LatLon, radiusM = DEFAULT_
 /** 地図に描く線：確かめる前は生の点、確かめたあとは間引いた線 */
 export function tripPath(trip: RegisteredTrip): LatLon[] {
   return trip.state === 'confirmed' ? trip.line : trip.fixes
+}
+
+/**
+ * 地図に描く形（#186）：地下・電波の弱い区間の点を使わず、その前後を点線でつなぐ。
+ * 確かめる前は点から求める（#186 より前に登録した移動も、開けば直って見える）。確かめたあとは、残した線と点線の印から作る
+ */
+export function tripDrawing(trip: RegisteredTrip): PathDrawing {
+  if (trip.state !== 'confirmed') return splitPath(trip.fixes, trip.weakSpans ?? tripWeakSpans(trip))
+  const dashedAfter = new Set(trip.dashedAfter ?? [])
+  const solid: LatLon[][] = [[]]
+  const dashed: [LatLon, LatLon][] = []
+  trip.line.forEach((p, i) => {
+    solid[solid.length - 1].push(p)
+    if (dashedAfter.has(i) && trip.line[i + 1]) {
+      dashed.push([p, trip.line[i + 1]])
+      solid.push([])
+    }
+  })
+  return { solid: solid.filter((piece) => piece.length > 0), dashed }
 }
 
 /** その点を半径の中に含む場所（いちばん近いもの）。どこでもなければ null */

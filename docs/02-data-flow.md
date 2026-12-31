@@ -92,6 +92,7 @@ flowchart TD
 | `HandlingTracker` | `src/core/handling.ts` | 操作の知らせ（`pushHandling`）から、今スマホを操作中かを決める（#103）。前に出ている間と、タッチから 5秒。操作中は、警戒レベルが Lv.2 の「動き」を傾きの変化を除いたまとまりで見る |
 | `RisePolicy` | `src/core/risePolicy.ts` | 今の動きと移動手段から、警戒レベルを上げてよいかを決める（[ADR-006](design/adr-006-transport-roles.md)・#93）。移動手段をどう決めたかは見ない |
 | `commuteRoute` | `src/core/commuteRoute.ts` | 登録した移動の計算（#175・ADR-011）。点の間引き（10秒か 20m・精度 50m 以下）、押し忘れ（3時間で止める・着いて 10分で知らせる）、終えたときに止まっていた分を切る、確かめたら生の点を消して 10m で間引いた線だけを残す |
+| `underground` | `src/core/underground.ts` | 地下・電波の弱い区間（#186・ADR-011 の追記）。途切れ・時速 150km より速い点・衛星の不足から区間を見つけ、気圧で地下かを決める。区間の点を線に使わず、前後を点線でつなぐ |
 | `detect(source, pipeline, onTick, onHealth?)` | `src/sensors/detect.ts` | `SensorSource` のイベントを `kind` で振り分けてパイプラインに渡す。音のサンプリング周波数が違えば止める。音は `AudioAligner`（`audioAlign.ts`）で時刻にそろえ、途切れた分を 0 で埋める。ハートビートのたびに `HealthMonitor`（`health.ts`）で止まっていないかを確かめ、変わったら `onHealth` に知らせる |
 
 - 判定は、動きの窓（2秒）がたまった 2秒後から、0.5秒ごとに出ます。それより前の音の特徴量は捨てます。

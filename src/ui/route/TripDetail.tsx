@@ -11,10 +11,11 @@
  * - 「確かめた」を押すと、生の点を消して、間引いた線と区間だけを残す（confirmTrip）
  * - 区間に分けるのは #176。それまでは、登録 1回が 1つの区間になる
  * - 「書き出す（開発用）」で、生の点・気圧・衛星を JSON にして共有シートで出す（#185）
+ * - 地下・電波の弱い区間（#186）は、地図で点線にし、タイムラインに「地下（推測）」などと出す
  */
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { Place, RegisteredTrip, TransportMode } from '../../core/commuteRoute.ts'
-import { placeNear, tripPath } from '../../core/commuteRoute.ts'
+import { placeNear, tripDrawing, tripPath, tripWeakSpans } from '../../core/commuteRoute.ts'
 import { DIRECTION_TEXT, clockText, distanceText, durationText, MODE_TEXT, timeText } from './routeText.ts'
 import { LazyRouteMap as RouteMap } from './LazyRouteMap.tsx'
 import { exportRecordingFiles } from '../../sensors/recordingExport.ts'
@@ -35,6 +36,10 @@ const MODES = Object.keys(MODE_TEXT) as TransportMode[]
 
 export function TripDetail({ trip, places, busy, onMode, onConfirm, onDelete, onClose }: Props) {
   const path = tripPath(trip)
+  // trip が変わったときだけ求め直す（毎回作ると、地図が描き直しと位置合わせをくり返す）
+  const drawing = useMemo(() => tripDrawing(trip), [trip])
+  // #186 より前に登録した移動は、区間を持っていないので、点から求める
+  const spans = useMemo(() => trip.weakSpans ?? (trip.state === 'confirmed' ? [] : tripWeakSpans(trip)), [trip])
   const from = placeNear(places, path[0])
   const to = placeNear(places, path.at(-1))
   const first = trip.segments[0]
@@ -54,7 +59,7 @@ export function TripDetail({ trip, places, busy, onMode, onConfirm, onDelete, on
       <h3>
         {clockText(trip.startedAtMs)} の{DIRECTION_TEXT[trip.direction]}
       </h3>
-      <RouteMap path={path} places={places} />
+      <RouteMap drawing={drawing} places={places} />
       <ol className="timeline">
         <li className="timeline-place">
           ● {from?.name ?? '出発'} {first && timeText(first.startMs)}
@@ -73,6 +78,12 @@ export function TripDetail({ trip, places, busy, onMode, onConfirm, onDelete, on
               {timeText(segment.startMs)}〜{timeText(segment.endMs)}・{durationText(segment.endMs - segment.startMs)}・
               {distanceText(segment.distanceM)}（{segment.modeBy === 'user' ? '直した' : '推測'}）
             </span>
+          </li>
+        ))}
+        {spans.map((span) => (
+          <li key={`span-${span.startMs}`} className="timeline-segment note">
+            ┆ {span.underground ? '地下（推測）' : '電波が弱い'} {timeText(span.startMs)}〜{timeText(span.endMs)}・{durationText(span.endMs - span.startMs)}
+            （地図では点線）
           </li>
         ))}
         <li className="timeline-place">
