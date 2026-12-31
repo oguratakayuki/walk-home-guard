@@ -25,6 +25,7 @@ const TICK_SEC = 0.5
 const EXPECTED: Record<TransportSegment, 'vehicle' | 'notVehicle' | null> = {
   bus: 'vehicle',
   train: 'vehicle',
+  subway: 'vehicle',
   car: 'vehicle',
   foot: 'notVehicle',
   wait: 'notVehicle',

@@ -54,6 +54,7 @@ export const TRANSPORT_SEGMENT_LABELS: Record<TransportSegment, string> = {
   wait: '待つ',
   bus: 'バス',
   train: '電車',
+  subway: '地下鉄',
   car: '車',
   bicycle: '自転車',
 }
@@ -64,6 +65,8 @@ export const EVENT_MARK_LABELS: Record<EventMark, string> = {
   talked_to: '声をかけられた',
   chat: '立ち話',
   ran: '走った',
+  underground_in: '地下に入る',
+  underground_out: '地下から出る',
 }
 
 /** 記録モードのテストの場面の名前（#183） */

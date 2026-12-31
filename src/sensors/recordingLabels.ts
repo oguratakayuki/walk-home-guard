@@ -1,10 +1,11 @@
 /**
  * 記録モード（#21）で、記録中に付けるラベル。ボタンを押した時刻から、区間と印を作る。
  *
- * - **区間**（移動の手段）：「徒歩」「待つ」「バス」「電車」「車」「自転車」。どれかを押すと、前の区間をその時刻で閉じ、
+ * - **区間**（移動の手段）：「徒歩」「待つ」「バス」「電車」「地下鉄」「車」「自転車」。どれかを押すと、前の区間をその時刻で閉じ、
  *   新しい区間を始める。普段の行動の登録（#57）の「移動の区切りと手段」と同じ形（ADR-006 の ③）にして、
  *   あとから区間を直す画面（#57）でも、そのまま使えるようにする
- * - **印**（その場で起きたこと）：「信号で停止」「声をかけられた」「立ち話」「走った」。始まりと終わりが同じ時刻のラベル
+ * - **印**（その場で起きたこと）：「信号で停止」「声をかけられた」「立ち話」「走った」「地下に入る」「地下から出る」。
+ *   始まりと終わりが同じ時刻のラベル。地下に入る・出るは、地下の判定（#186）の正解にする
  * - **テストの場面**（#183）：友人に頼む、もみ合い・後ろからの接近のテスト。長さを先に決めた区間で、スマホの置き場所も持つ
  *   - 押してから COUNTDOWN_SEC 秒あとに始まり、決めた長さで終わる。押す揺れと、スマホをしまう揺れを、場面の外にするため
  *   - 時刻は、押した時刻から計算する。画面が消えて音が遅れても、ラベルはずれない
@@ -16,9 +17,9 @@
 import type { Label } from './SensorSource.ts'
 
 /** 移動の手段の区間 */
-export const TRANSPORT_SEGMENTS = ['foot', 'wait', 'bus', 'train', 'car', 'bicycle'] as const
+export const TRANSPORT_SEGMENTS = ['foot', 'wait', 'bus', 'train', 'subway', 'car', 'bicycle'] as const
 /** その場で起きたことの印 */
-export const EVENT_MARKS = ['signal_stop', 'talked_to', 'chat', 'ran'] as const
+export const EVENT_MARKS = ['signal_stop', 'talked_to', 'chat', 'ran', 'underground_in', 'underground_out'] as const
 /** テストの場面（#183）。scuffle_ はもみ合い、approach_ は後ろからの接近 */
 export const TEST_SCENES = ['scuffle_arm', 'scuffle_bag', 'scuffle_push', 'approach_stop', 'approach_pass'] as const
 /** スマホの置き場所 */

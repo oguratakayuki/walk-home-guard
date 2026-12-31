@@ -63,6 +63,10 @@ describe('LabelTimeline：印と、記録の途中の書き出し', () => {
 describe('parseLabelName：name から区間か印かを読む', () => {
   it('区間・印・それ以外（合成データの正解ラベル）を見分ける', () => {
     assert.deepEqual(parseLabelName('transport:train'), { segment: 'train' })
+    // 地下鉄と、地下に入る・出る（#185）。地下の判定（#186）の正解に使う
+    assert.deepEqual(parseLabelName('transport:subway'), { segment: 'subway' })
+    assert.deepEqual(parseLabelName('event:underground_in'), { mark: 'underground_in' })
+    assert.deepEqual(parseLabelName('event:underground_out'), { mark: 'underground_out' })
     assert.deepEqual(parseLabelName('event:ran'), { mark: 'ran' })
     assert.equal(parseLabelName('runAndScream'), null)
     assert.equal(parseLabelName('transport:rocket'), null)
