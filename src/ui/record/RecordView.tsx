@@ -4,7 +4,8 @@
  * 画面の上から：
  * 1. 記録中の表示（常に上に出す）：経過時間・何を記録しているか・今の区間・最後に保存した時点
  * 2. 開始・停止。始める前だけ「生の音も残す」を選べる（既定はオフ。上限 5分）
- * 3. 区間のボタン（徒歩・待つ・バス…）と印のボタン（信号で停止…）。ポケットの中で押さないよう、ロックできる
+ * 3. 区間のボタン（徒歩・待つ・バス…）と印のボタン（信号で停止…）。ポケットの中で押さないよう、ロックできる。
+ *    印は、押すと 1秒だけ押した色になり、すぐ下に「付けました」と出る（押せたか分からず何度も押すのを防ぐ。2027-01-01 の実地）
  * 4. テストの場面（#183）：もみ合い・後ろからの接近を、置き場所と長さを選んで始める。5秒あとに音で始まり、音で終わる
  * 5. センサーの状態（解析ビューと同じ DevicePanel）
  * 6. 保存した記録の一覧：解析ビューで開く・書き出す・消す
@@ -14,6 +15,7 @@ import { namedRecordingFiles, saveRecording } from '../../sensors/recordingFiles
 import { exportRecordingFiles } from '../../sensors/recordingExport.ts'
 import {
   EVENT_MARKS,
+  type EventMark,
   type Placement,
   PLACEMENTS,
   SCENE_DURATIONS_SEC,
@@ -50,6 +52,10 @@ export function RecordView({ onRecordingChange, onOpen }: Props) {
   const [keepRawAudio, setKeepRawAudio] = useState(false)
   const [locked, setLocked] = useState(false)
   const [message, setMessage] = useState('')
+  /** 最後に付けた印と、その時刻（印のボタンのすぐ下に出す） */
+  const [lastMark, setLastMark] = useState<{ mark: EventMark; atSec: number } | null>(null)
+  /** 押した色にしている印（1秒で戻す） */
+  const [flashing, setFlashing] = useState<EventMark | null>(null)
   /** 「消す」を一度押した記録の id（もう一度押すと消す） */
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
   // テストの場面の選択（#183）
@@ -165,16 +171,24 @@ export function RecordView({ onRecordingChange, onOpen }: Props) {
               <button
                 key={m}
                 type="button"
+                aria-pressed={flashing === m}
                 disabled={locked}
                 onClick={() => {
                   mark(m)
-                  setMessage(`「${EVENT_MARK_LABELS[m]}」を ${clock(recorder?.elapsedSec ?? 0)} に付けました`)
+                  setLastMark({ mark: m, atSec: recorder?.elapsedSec ?? 0 })
+                  setFlashing(m)
+                  // 1秒たったら色を戻す。その間に別の印を押していたら、そちらの色は残す（関数で渡すと、その時の値と比べられる）
+                  setTimeout(() => setFlashing((now) => (now === m ? null : now)), 1000)
                 }}
               >
                 {EVENT_MARK_LABELS[m]}
               </button>
             ))}
           </div>
+          {/* role="status" は、読み上げにも変わったことを知らせる */}
+          <p className="note" role="status">
+            {lastMark ? `✓ 「${EVENT_MARK_LABELS[lastMark.mark]}」を ${clock(lastMark.atSec)} に付けました` : '押すと、ここに「付けました」と出ます'}
+          </p>
 
           <h3>テストの場面（もみ合い・後ろからの接近）</h3>
           <p className="note">
