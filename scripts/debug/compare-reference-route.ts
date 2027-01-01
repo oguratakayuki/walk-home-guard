@@ -192,7 +192,10 @@ function main() {
         `　気圧 ${rise === null ? '-' : `${rise >= 0 ? '+' : ''}${rise.toFixed(2)}hPa`}　手がかり ${['gap', 'jump', 'gnss'].filter((k) => s.reasons[k as 'gap']).join('・')}`,
     )
   }
-  for (const t of ins) if (!spans.some((s) => s.underground && Math.abs(s.startMs / 1000 - t) <= 120)) console.log(`  見逃し？：${t.toFixed(0)}秒の「地下に入る」の近くに、地下の区間がない`)
+  // 「地下に入る」が、地下の区間の始まりの近く（120秒）にも、区間の中にもなければ、見逃しの疑い（押し直したラベルは区間の中に入る）
+  const inUnderground = (t: number) =>
+    spans.some((s) => s.underground && s.startMs / 1000 - 120 <= t && t <= s.endMs / 1000)
+  for (const t of ins) if (!inUnderground(t)) console.log(`  見逃し？：${t.toFixed(0)}秒の「地下に入る」の近くに、地下の区間がない`)
 
   // 区間ごとに、線路の形と比べる
   for (const leg of config.legs) {
