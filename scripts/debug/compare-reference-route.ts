@@ -26,7 +26,9 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { distanceM, type LatLon } from '../../src/core/geo.ts'
 import { distanceToLine, type Pt, toLocal } from '../../src/core/routeDeviation.ts'
+import { buildRailNetwork, railPath as coreRailPath } from '../../src/core/railNetwork.ts'
 import { drawingDistanceM, findWeakSpans, splitPath, type TimedPoint } from '../../src/core/underground.ts'
+import { type N02Feature, toRailData } from '../data/railGeojson.ts'
 import { parseGnssCsv, parseLabelsCsv, parsePositionCsv, parsePressureCsv } from '../../src/sensors/recordingFiles.ts'
 
 interface Leg {
@@ -67,85 +69,22 @@ function loadFiles(dir: string) {
   }
 }
 
-/** 線の頂点の名前（同じ点を 1つにまとめるため、小数 6桁＝約 10cm で丸める） */
-const key = (c: number[]) => `${c[0].toFixed(6)},${c[1].toFixed(6)}`
-const toLatLon = (c: number[]): LatLon => ({ latitude: c[1], longitude: c[0] })
-
 /**
- * 路線の区間の線をつないで、from 駅から to 駅までの線路の形を返す（いちばん短いつながり。ダイクストラ法）。
- * 駅は、ホームの線のまん中に、いちばん近い線路の頂点とする
+ * from 駅から to 駅までの線路の形（src/core/railNetwork.ts。アプリの地下鉄の推測と同じ求め方、#187）。
+ * その区間の路線だけでつなぐ
  */
 function railPath(sections: Feature[], stations: Feature[], leg: Leg): LatLon[] {
-  const edges = new Map<string, { to: string; m: number }[]>()
-  const coords = new Map<string, number[]>()
-  const add = (a: number[], b: number[]) => {
-    const m = distanceM(toLatLon(a), toLatLon(b))
-    for (const [x, y] of [
-      [a, b],
-      [b, a],
-    ]) {
-      coords.set(key(x), x)
-      // ?? [] は、まだなければ空の配列から始める（Ruby の Hash.new { |h, k| h[k] = [] }）
-      const list = edges.get(key(x)) ?? []
-      list.push({ to: key(y), m })
-      edges.set(key(x), list)
-    }
-  }
-  const mine = sections.filter((f) => f.properties.N02_004 === leg.operator && f.properties.N02_003 === leg.line)
-  if (mine.length === 0) throw new Error(`線路が見つからない：${leg.operator}・${leg.line}`)
-  for (const f of mine) for (let i = 1; i < f.geometry.coordinates.length; i++) add(f.geometry.coordinates[i - 1], f.geometry.coordinates[i])
-
-  const stationNode = (name: string) => {
-    const s = stations.find((f) => f.properties.N02_004 === leg.operator && f.properties.N02_003 === leg.line && f.properties.N02_005 === name)
+  const data = toRailData(sections as N02Feature[], stations as N02Feature[], 'n02')
+  const net = buildRailNetwork(data, (l) => l.operator === leg.operator && l.line === leg.line)
+  if (net.lineNodes.size === 0) throw new Error(`線路が見つからない：${leg.operator}・${leg.line}`)
+  const station = (name: string) => {
+    const s = net.stations.find((x) => x.name === name)
     if (!s) throw new Error(`駅が見つからない：${leg.line}・${name}`)
-    const c = s.geometry.coordinates
-    const mid = toLatLon(c[Math.floor(c.length / 2)])
-    let best = ''
-    let bestM = Infinity
-    for (const [k, v] of coords) {
-      const m = distanceM(mid, toLatLon(v))
-      if (m < bestM) {
-        best = k
-        bestM = m
-      }
-    }
-    return best
+    return s
   }
-  const start = stationNode(leg.from)
-  const goal = stationNode(leg.to)
-
-  // ダイクストラ法。頂点が数千なので、配列から最小を探す簡単な形で足りる
-  const dist = new Map<string, number>([[start, 0]])
-  const prev = new Map<string, string>()
-  const done = new Set<string>()
-  const open = new Set<string>([start])
-  while (open.size > 0) {
-    let cur = ''
-    let curM = Infinity
-    for (const k of open) {
-      const m = dist.get(k) ?? Infinity
-      if (m < curM) {
-        cur = k
-        curM = m
-      }
-    }
-    open.delete(cur)
-    if (cur === goal) break
-    done.add(cur)
-    for (const e of edges.get(cur) ?? []) {
-      if (done.has(e.to)) continue
-      const m = curM + e.m
-      if (m < (dist.get(e.to) ?? Infinity)) {
-        dist.set(e.to, m)
-        prev.set(e.to, cur)
-        open.add(e.to)
-      }
-    }
-  }
-  if (!dist.has(goal)) throw new Error(`線路がつながらない：${leg.from} → ${leg.to}`)
-  const path: LatLon[] = []
-  for (let k: string | undefined = goal; k !== undefined; k = prev.get(k)) path.unshift(toLatLon(coords.get(k)!))
-  return path
+  const rail = coreRailPath(net, station(leg.from), station(leg.to))
+  if (!rail) throw new Error(`線路がつながらない：${leg.from} → ${leg.to}`)
+  return rail.path
 }
 
 function quantile(xs: readonly number[], q: number): number {

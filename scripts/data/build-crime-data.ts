@@ -16,8 +16,9 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { Incident, Manifest, SourceInfo } from '../../src/core/placeInfo.ts'
+import type { Incident, SourceInfo } from '../../src/core/placeInfo.ts'
 import { repoRoot } from '../lib/repoRoot.ts'
+import { writeSource } from './manifest.ts'
 import { buildStats, decodeCsv, fillAreaCodes, kindOfResource, parseCrimeCsv, splitCsvLine } from './crimeCsv.ts'
 
 /** BODIK の、年ごとのデータの番号（package の id）。新しい年が出たら足す */
@@ -145,10 +146,9 @@ function build(): void {
     fetchedAt: packages.map((p) => p.fetchedAt ?? '').sort().at(-1) ?? '',
     datasets: packages.map((p) => ({ year: p.year, url: DATASET_PAGE + p.id, license: p.license })),
   }
-  const manifest: Manifest = { sources: [source] }
-
   mkdirSync(outDir, { recursive: true })
-  writeFileSync(join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n')
+  // 出典の一覧は、この出典の行だけを置き換える（鉄道データの出典を消さない、#187）
+  writeSource(join(outDir, 'manifest.json'), source)
   writeRows('crime-stats.json', { unknownHour, unknownArea }, 'cells', cells)
   writeRows('crime-incidents.json', {}, 'incidents', snatch)
   console.log(`出来事 ${incidents.length}件（うち、ひったくり ${snatch.length}件）・集計 ${cells.length}行・何時台が不明 ${JSON.stringify(unknownHour)}・市区町村が不明 ${JSON.stringify(unknownArea)}`)
