@@ -16,12 +16,14 @@ import { distanceM, type LatLon } from './geo.ts'
 import { simplify, toLocal } from './routeDeviation.ts'
 import type { RailNetwork } from './railNetwork.ts'
 import { guessSubway } from './subwayGuess.ts'
+import { inferModes, type RailIndex } from './tripModes.ts'
 import { drawingDistanceM, findWeakSpans, type PathDrawing, type PathJoin, splitPath, splitPieces, toDrawing, type WeakSpan } from './underground.ts'
 
 export type Direction = 'outbound' | 'return'
 
 /** 移動手段。#176 で推測し、本人が直せる（#177） */
-export type TransportMode = 'walk' | 'bicycle' | 'bus' | 'train' | 'subway' | 'unknown'
+/** transfer：鉄道と鉄道の間に、駅で乗り換えた時間（#176） */
+export type TransportMode = 'walk' | 'bicycle' | 'bus' | 'train' | 'subway' | 'transfer' | 'unknown'
 
 /** 登録の間に残す 1点 */
 export interface RouteFix extends LatLon {
@@ -362,6 +364,59 @@ export function splitAtSpans(trip: RegisteredTrip): RegisteredTrip {
   }
   push(cursor, whole.endMs, whole.mode, solidM(cursor, whole.endMs))
   return { ...trip, segments }
+}
+
+/**
+ * 区間に分け、手段を推測する（#176、決まりは tripModes.ts）。線路のデータを読んだあと、画面で呼ぶ（withSubwayGuesses のあと）。
+ * - 推測するのは、区間が 1つ（終えたときの仮の区間）で、推測のままの、確かめる前の移動だけ
+ * - 本人が直した移動は、splitAtSpans（地下の区間の前後で分け、直した手段を引き継ぐ）にまかせる
+ * - 長さは区間ごと。足すと、地図の線の長さと同じ（地下鉄の線路の長さは、地下鉄の区間に入れる）
+ */
+export function inferSegments(trip: RegisteredTrip, rail: RailIndex): RegisteredTrip {
+  const [whole] = trip.segments
+  if (trip.state === 'confirmed' || trip.segments.length !== 1 || whole.modeBy === 'user') return splitAtSpans(trip)
+  const spans = trip.weakSpans ?? tripWeakSpans(trip)
+  const pieces = inferModes(trip.fixes, spans, trip.pressure ?? [], rail)
+  if (pieces.length === 0) return splitAtSpans(trip)
+  const legs = tripLegs(trip.fixes, spans, pieces)
+  const segments = pieces.map((p): RouteSegment => ({
+    startMs: p.startMs,
+    endMs: p.endMs,
+    mode: p.mode,
+    modeBy: 'inferred',
+    distanceM: legs.reduce((m, leg) => m + leg.m * overlap(leg, p), 0),
+  }))
+  return { ...trip, weakSpans: spans, segments }
+}
+
+/** 地図の線の、1本ずつの線分（時刻の範囲と長さ）。地下の区間をまたぐ所は、点線か線路の長さ */
+interface Leg {
+  startMs: number
+  endMs: number
+  m: number
+}
+
+function tripLegs(fixes: readonly RouteFix[], spans: readonly WeakSpan[], pieces: readonly { startMs: number; endMs: number; mode: string }[]): Leg[] {
+  const outside = fixes.filter((f) => !spans.some((s) => f.tMs > s.startMs && f.tMs < s.endMs))
+  const legs: Leg[] = []
+  for (let i = 1; i < outside.length; i++) {
+    const a = outside[i - 1]
+    const b = outside[i]
+    const span = spans.find((s) => a.tMs <= s.startMs && b.tMs >= s.endMs)
+    if (span?.subway) {
+      // 線路の長さは、地下鉄の区間だけに入れる（降りたあとの駅の中の時間に割り振らない）
+      const subway = pieces.find((p) => p.mode === 'subway' && p.startMs <= span.startMs && p.endMs > span.startMs)
+      legs.push({ startMs: a.tMs, endMs: subway?.endMs ?? b.tMs, m: pathDistanceM([a, ...span.subway.path, b]) })
+    } else legs.push({ startMs: a.tMs, endMs: b.tMs, m: distanceM(a, b) })
+  }
+  return legs
+}
+
+/** 線分の時間のうち、区間に入る割合（0〜1）。時間が 0 の線分は、始まりが区間の中なら 1 */
+function overlap(leg: Leg, p: { startMs: number; endMs: number }): number {
+  if (leg.endMs <= leg.startMs) return leg.startMs >= p.startMs && leg.startMs < p.endMs ? 1 : 0
+  const ms = Math.min(leg.endMs, p.endMs) - Math.max(leg.startMs, p.startMs)
+  return Math.max(0, ms) / (leg.endMs - leg.startMs)
 }
 
 /** その点を半径の中に含む場所（いちばん近いもの）。どこでもなければ null */

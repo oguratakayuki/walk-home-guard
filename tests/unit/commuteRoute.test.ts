@@ -19,6 +19,7 @@ import {
   arrivedAt,
   confirmTrip,
   finishTrip,
+  inferSegments,
   newTrip,
   pathDistanceM,
   placeAt,
@@ -38,6 +39,7 @@ import {
 import { distanceM } from '../../src/core/geo.ts'
 import { drawingDistanceM } from '../../src/core/underground.ts'
 import { buildRailNetwork } from '../../src/core/railNetwork.ts'
+import { buildRailIndex } from '../../src/core/tripModes.ts'
 import { RAIL } from './railFixture.ts'
 
 const ORIGIN = { latitude: 33.6, longitude: 130.4 }
@@ -350,5 +352,46 @@ describe('splitAtSpans：地下の区間の前後で分ける（#196）', () => 
     for (let t = 0; t <= 120; t += 10) fixes.push(fix(t * 1.5, t))
     const trip = finishTrip({ ...newTrip('outbound', 0), fixes })!
     assert.equal(splitAtSpans(trip), trip)
+  })
+})
+
+describe('inferSegments：区間に分け、手段を推測して、移動に当てはめる（#176）', () => {
+  /**
+   * 何を：推測（tripModes.ts）を登録した移動に当てはめ、区間ごとの長さを付けること。
+   * 何を担保するか：長さの合計が地図の線と同じこと・線路の長さが地下鉄の区間に入ること・本人が直した移動を推測し直さないこと。
+   * 登録は #187 と同じ subwayTrip（A の近くで地下に入り、C の近くに出る。地上線からは 100m 離れている）
+   */
+  const net = buildRailNetwork(RAIL)
+  const index = buildRailIndex(RAIL)
+
+  it('徒歩・地下鉄・徒歩：長さの合計は地図の線と同じで、線路の長さは地下鉄の区間に入る', () => {
+    const inferred = inferSegments(withSubwayGuesses(subwayTrip(1.5), net), index)
+    assert.deepEqual(
+      inferred.segments.map((s) => [s.mode, s.modeBy]),
+      [
+        ['walk', 'inferred'],
+        ['subway', 'inferred'],
+        ['walk', 'inferred'],
+      ],
+    )
+    const total = inferred.segments.reduce((m, s) => m + s.distanceM, 0)
+    assert.ok(Math.abs(total - drawingDistanceM(tripDrawing(inferred))) < 1)
+    assert.ok(inferred.segments[1].distanceM > 5000, `${inferred.segments[1].distanceM}`)
+  })
+
+  it('本人が直した移動は推測しない：地下の区間の前後で分け、直した手段を引き継ぐ（splitAtSpans と同じ）', () => {
+    const edited = setSegmentMode(withSubwayGuesses(subwayTrip(1.5), net), 0, 'bus')
+    assert.deepEqual(
+      inferSegments(edited, index).segments.map((s) => s.mode),
+      ['bus', 'bus', 'bus'],
+    )
+  })
+
+  it('確かめたあと・分けたあとの移動は、そのまま', () => {
+    const inferred = inferSegments(withSubwayGuesses(subwayTrip(1.5), net), index)
+    const edited = setSegmentMode(inferred, 2, 'bicycle')
+    assert.equal(inferSegments(edited, index), edited)
+    const confirmed = confirmTrip(edited)
+    assert.equal(inferSegments(confirmed, index), confirmed)
   })
 })

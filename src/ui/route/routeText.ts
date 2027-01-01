@@ -50,6 +50,7 @@ export const MODE_TEXT: Record<TransportMode, string> = {
   bus: '🚌 バス',
   train: '🚃 電車',
   subway: '🚇 地下鉄',
+  transfer: '🔁 乗り換え',
   unknown: '❔ 分からない',
 }
 

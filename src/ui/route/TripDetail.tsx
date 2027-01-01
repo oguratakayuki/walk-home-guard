@@ -9,8 +9,8 @@
  * ```
  * - 移動手段を押すと、選び直せる（直した区間は「直した」と出し、推測し直しても変えない）
  * - 「確かめた」を押すと、生の点を消して、間引いた線と区間だけを残す（confirmTrip）
- * - 区間は、地下・電波の弱い区間の始まりと終わりで分け、区間ごとに移動手段を選べる（#196、splitAtSpans）。
- *   徒歩・電車などの推測と、好きな時刻で分けるのは #176・#188
+ * - 区間に分け、手段を推測する（#176、inferSegments）。区間ごとに移動手段を選べる（#196）。
+ *   本人が直した移動と、路線のデータを読めないときは、地下の区間の前後で分けるだけ（splitAtSpans）。好きな時刻で分けるのは #188
  * - 「書き出す（開発用）」で、生の点・気圧・衛星を JSON にして共有シートで出す（#185）
  * - 地下・電波の弱い区間（#186）は、地図で点線にし、タイムラインに「地下（推測）」などと出す
  * - 地下鉄に乗ったと推測した区間（#187）は、線路に沿った青い線にし、路線と乗った駅・降りた駅を出す。
@@ -18,14 +18,13 @@
  */
 import { useEffect, useMemo, useState } from 'react'
 import type { Place, RegisteredTrip, TransportMode } from '../../core/commuteRoute.ts'
-import { placeNear, splitAtSpans, tripDrawing, tripPath, tripWeakSpans, withSubwayGuesses } from '../../core/commuteRoute.ts'
+import { inferSegments, placeNear, splitAtSpans, tripDrawing, tripPath, tripWeakSpans, withSubwayGuesses } from '../../core/commuteRoute.ts'
 import type { WeakSpan } from '../../core/underground.ts'
-import type { RailNetwork } from '../../core/railNetwork.ts'
 import { DIRECTION_TEXT, clockText, distanceText, durationText, MODE_TEXT, timeText } from './routeText.ts'
 import { LazyRouteMap as RouteMap } from './LazyRouteMap.tsx'
 import { exportRecordingFiles } from '../../sensors/recordingExport.ts'
 import { tripExportFile } from './tripExport.ts'
-import { loadRailNetwork, RAIL_ATTRIBUTION } from './railData.ts'
+import { loadRail, type Rail, RAIL_ATTRIBUTION } from './railData.ts'
 
 interface Props {
   trip: RegisteredTrip
@@ -44,21 +43,21 @@ const MODES = Object.keys(MODE_TEXT) as TransportMode[]
 
 export function TripDetail({ trip: saved, places, busy, onMode, onConfirm, onDelete, onClose }: Props) {
   // 路線のデータ（#187）。読めるまでは null で、その間は地下の区間を点線で描く
-  const [rail, setRail] = useState<RailNetwork | null>(null)
+  const [rail, setRail] = useState<Rail | null>(null)
   const [railError, setRailError] = useState('')
   useEffect(() => {
     // 画面を閉じたあとに読み終えても、setState しない（React の決まった書き方）
     let alive = true
-    loadRailNetwork()
-      .then((net) => alive && setRail(net))
+    loadRail()
+      .then((loaded) => alive && setRail(loaded))
       .catch((e: unknown) => alive && setRailError(e instanceof Error ? e.message : String(e)))
     return () => {
       alive = false
     }
   }, [])
-  // 見せる移動：保存した移動に、地下鉄の推測を足し、地下の区間の前後で分けたもの（#187・#196）。
+  // 見せる移動：保存した移動に、地下鉄の推測を足し、区間に分けて手段を推測したもの（#187・#176）。
   // 保存はしない。手段を直したときと「確かめた」で、この形を残す
-  const trip = useMemo(() => splitAtSpans(rail ? withSubwayGuesses(saved, rail) : saved), [saved, rail])
+  const trip = useMemo(() => (rail ? inferSegments(withSubwayGuesses(saved, rail.net), rail.index) : splitAtSpans(saved)), [saved, rail])
   // 路線のデータを読み終えるまで（読めなかったときを除く）は、手段を直させない。
   // 先に直すと、地下鉄の推測の前の分け方が残ってしまうため
   const railSettled = rail !== null || railError !== ''
@@ -93,7 +92,8 @@ export function TripDetail({ trip: saved, places, busy, onMode, onConfirm, onDel
         </li>
         {trip.segments.map((segment, i) => {
           // この区間が、地下・電波の弱い区間そのものなら、その中身も出す
-          const span = spans.find((s) => s.startMs === segment.startMs && s.endMs === segment.endMs)
+          // 地下鉄の区間は、地下の区間と同じ時刻に始まる（終わりは、気圧が戻った時刻で切る、#176）
+          const span = spans.find((s) => s.startMs === segment.startMs && (s.endMs === segment.endMs || segment.mode === 'subway'))
           return (
             <li key={segment.startMs} className="timeline-segment">
               {span ? '┆ ' : '│ '}
@@ -120,7 +120,7 @@ export function TripDetail({ trip: saved, places, busy, onMode, onConfirm, onDel
         })}
         {/* 区間に分けていない移動（確かめたあとの、#196 より前の移動）は、地下の区間を別の行で出す */}
         {spans
-          .filter((span) => !trip.segments.some((s) => s.startMs === span.startMs && s.endMs === span.endMs))
+          .filter((span) => !trip.segments.some((s) => s.startMs === span.startMs && (s.endMs === span.endMs || s.mode === 'subway')))
           .map((span) => (
             <li key={`span-${span.startMs}`} className="timeline-segment note">
               ┆ {spanText(span)} {timeText(span.startMs)}〜{timeText(span.endMs)}・{durationText(span.endMs - span.startMs)}

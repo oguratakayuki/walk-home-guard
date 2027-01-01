@@ -5,18 +5,25 @@
  * 外へは通信しない（アプリの中のファイルを読むだけ）。
  */
 import { buildRailNetwork, type RailData, type RailNetwork } from '../../core/railNetwork.ts'
+import { buildRailIndex, type RailIndex } from '../../core/tripModes.ts'
+
+/** 地下鉄の線路のつながり（#187）と、地上の線路と駅を近くから探す形（#176） */
+export interface Rail {
+  net: RailNetwork
+  index: RailIndex
+}
 
 /** 読んでいる途中・読み終えたもの。2回目からは、同じ Promise を返す */
-let loading: Promise<RailNetwork> | null = null
+let loading: Promise<Rail> | null = null
 
-export function loadRailNetwork(): Promise<RailNetwork> {
+export function loadRail(): Promise<Rail> {
   // ??= は、まだなければ右を入れる（Ruby の ||=）
   loading ??= fetch(`${import.meta.env.BASE_URL}data/rail-fukuoka.json`)
     .then((res) => {
       if (!res.ok) throw new Error(`路線のデータを読めませんでした（${res.status}）`)
       return res.json() as Promise<RailData>
     })
-    .then((data) => buildRailNetwork(data))
+    .then((data) => ({ net: buildRailNetwork(data), index: buildRailIndex(data) }))
   // 失敗したら、次に開いたときに読み直せるよう、覚えたものを消す
   loading.catch(() => {
     loading = null
