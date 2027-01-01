@@ -23,6 +23,7 @@ import {
   pathDistanceM,
   placeAt,
   placeNear,
+  type RegisteredTrip,
   type RouteFix,
   setSegmentMode,
   shouldAutoStop,
@@ -31,8 +32,11 @@ import {
   trimStationaryTail,
   tripDrawing,
   tripPath,
+  withSubwayGuesses,
 } from '../../src/core/commuteRoute.ts'
 import { distanceM } from '../../src/core/geo.ts'
+import { buildRailNetwork } from '../../src/core/railNetwork.ts'
+import { RAIL } from './railFixture.ts'
 
 const ORIGIN = { latitude: 33.6, longitude: 130.4 }
 /** 北へ 1m あたりの緯度（度） */
@@ -227,5 +231,50 @@ describe('地下・電波の弱い区間（#186）：終えたとき・確かめ
     const finished = finishTrip(tripWithJump())!
     const old = { ...finished, weakSpans: undefined }
     assert.equal(tripDrawing(old).dashed.length, 1)
+  })
+})
+
+describe('地下鉄の推測（#187）：withSubwayGuesses と、確かめたあと', () => {
+  /**
+   * 架空1号線（railFixture.ts）の A の南 300m から北へ歩き、A の近くで地下に入る → 15分途切れる →
+   * C の近く（北 5060m）に出て、北へ歩く、の登録。
+   * pressureRise が 0 なら、同じ形で地上（気圧が変わらない）を通ったことにする
+   */
+  function subwayTrip(pressureRise: number): RegisteredTrip {
+    const fixes: RouteFix[] = []
+    for (let t = 0; t <= 200; t += 10) fixes.push(fix(-300 + t * 1.1, t))
+    for (let t = 1100; t <= 1300; t += 10) fixes.push(fix(5060 + (t - 1100) * 1.1, t))
+    const pressure = []
+    for (let t = 0; t <= 1300; t += 5) pressure.push({ tMs: t * 1000, hPa: 1010 + (t > 200 && t < 1100 ? pressureRise : 0) })
+    return finishTrip({ ...newTrip('outbound', 0), fixes, rawFixes: fixes, pressure })!
+  }
+  const net = buildRailNetwork(RAIL)
+
+  it('地下の区間に、推測（A → C）を足し、長さを線路で測り直す', () => {
+    const guessed = withSubwayGuesses(subwayTrip(1.5), net)
+    const subway = guessed.weakSpans?.[0].subway
+    assert.deepEqual([subway?.from, subway?.to], ['A', 'C'])
+    // 歩き 220m ＋（前の点 → A → 線路 5km → C → 後の点）＋ 歩き 220m。まっすぐの点線なら 5.1km ほどで、線路の分だけ長い
+    const m = guessed.segments[0].distanceM
+    assert.ok(m > 5400 && m < 5600, `${m}m`)
+    const drawing = tripDrawing(guessed)
+    assert.deepEqual([drawing.solid.length, drawing.dashed.length, drawing.rail?.length], [2, 0, 1])
+  })
+
+  it('気圧が変わらない（地上で電波が弱いだけ）：駅の近くでも、地下鉄と推測しない', () => {
+    const guessed = withSubwayGuesses(subwayTrip(0), net)
+    assert.equal(guessed.weakSpans?.[0].underground, false)
+    assert.equal(guessed.weakSpans?.[0].subway, undefined)
+    assert.equal(tripDrawing(guessed).dashed.length, 1)
+  })
+
+  it('確かめたあと：推測と線路の線（railAfter）を残し、開き直しても青い線で描ける。推測し直さない', () => {
+    const confirmed = confirmTrip(withSubwayGuesses(subwayTrip(1.5), net))
+    assert.equal(confirmed.railAfter?.length, 1)
+    assert.equal(confirmed.weakSpans?.[0].subway?.to, 'C')
+    const drawing = tripDrawing(confirmed)
+    assert.deepEqual([drawing.dashed.length, drawing.rail?.length], [0, 1])
+    // 確かめたあとは、路線のデータが変わっても、残した推測のまま
+    assert.equal(withSubwayGuesses(confirmed, buildRailNetwork({ ...RAIL, stations: [] })), confirmed)
   })
 })

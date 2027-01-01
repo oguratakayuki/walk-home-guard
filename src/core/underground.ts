@@ -26,8 +26,11 @@
  * - どちらでもない：電波の弱い所（屋内など）。線には使わないが、地下とは出さない
  *
  * 気圧の上がり方は、駅の深さで変わる。値は、実地の記録（地下に入る・出るのラベル、#185）で直す。
+ *
+ * 地下鉄に乗ったと推測した区間（#187、subwayGuess.ts）は、点線のかわりに、線路に沿った線でつなぐ。
  */
 import { distanceM, type LatLon } from './geo.ts'
+import type { SubwayGuess } from './subwayGuess.ts'
 
 /** 時刻（Date.now() のミリ秒）つきの点。RouteFix と同じ形（commuteRoute.ts は、この部品を使う側） */
 export interface TimedPoint extends LatLon {
@@ -70,6 +73,8 @@ export interface WeakSpan {
     /** 入る前の 60秒と比べて、区間の中の気圧がどれだけ高いか（hPa）。気圧がなければ null */
     pressureRiseHPa: number | null
   }
+  /** 地下鉄に乗ったという推測（#187）。線路のデータを読んだあとに足す。なければ、点線でつなぐ */
+  subway?: SubwayGuess
 }
 
 /** 怪しい時間（まとめる前） */
@@ -199,7 +204,12 @@ export function findWeakSpans(
 export interface PathDrawing {
   solid: LatLon[][]
   dashed: [LatLon, LatLon][]
+  /** 地下鉄と推測した区間の、線路に沿った線（#187）。前の点 → 線路 → 後の点 */
+  rail?: LatLon[][]
 }
+
+/** 実線の切れ端どうしのつなぎ方。i 番目は、切れ端 i と i + 1 の間（確かめたあとに線を作り直すため） */
+export type PathJoin = { kind: 'dashed' } | { kind: 'rail'; path: LatLon[] }
 
 /** 区間の中（始まりと終わりの点は含めない）にあるか */
 function insideSpan(t: number, spans: readonly WeakSpan[]): WeakSpan | undefined {
@@ -211,24 +221,48 @@ function insideSpan(t: number, spans: readonly WeakSpan[]): WeakSpan | undefined
  * 区間の外でも、前に残した点からありえない速さの点は捨てる（1点だけ飛んだ、など）。
  */
 export function splitPath(points: readonly TimedPoint[], spans: readonly WeakSpan[], options: UndergroundOptions = {}): PathDrawing {
+  return toDrawing(splitPieces(points, spans, options))
+}
+
+/** 実線の切れ端と、そのつなぎ方（joins[i] は、切れ端 i と i + 1 の間） */
+export function splitPieces(
+  points: readonly TimedPoint[],
+  spans: readonly WeakSpan[],
+  options: UndergroundOptions = {},
+): { solid: LatLon[][]; joins: PathJoin[] } {
   const o = { ...UNDERGROUND_DEFAULTS, ...options }
   const solid: LatLon[][] = [[]]
-  const dashed: [LatLon, LatLon][] = []
+  const joins: PathJoin[] = []
   let kept: TimedPoint | null = null
   for (const p of points) {
     if (insideSpan(p.tMs, spans)) continue
-    // 前に残した点からこの点までの間に、区間が 1つまるごと入っているか（区間の中に点がなく、途切れただけの場合も含む）
-    const crosses = kept !== null && spans.some((s) => kept!.tMs <= s.startMs && p.tMs >= s.endMs)
-    if (kept && !crosses && speedKmh(kept, p) > o.maxSpeedKmh) continue
+    // 前に残した点からこの点までの間に、まるごと入っている区間（区間の中に点がなく、途切れただけの場合も含む）
+    const crossed = kept === null ? [] : spans.filter((s) => kept!.tMs <= s.startMs && p.tMs >= s.endMs)
+    if (kept && crossed.length === 0 && speedKmh(kept, p) > o.maxSpeedKmh) continue
     const at: LatLon = { latitude: p.latitude, longitude: p.longitude }
-    if (kept && crosses) {
-      dashed.push([{ latitude: kept.latitude, longitude: kept.longitude }, at])
+    if (kept && crossed.length > 0) {
+      const subway = crossed.find((s) => s.subway)?.subway
+      joins.push(subway ? { kind: 'rail', path: subway.path } : { kind: 'dashed' })
       solid.push([])
     }
     solid[solid.length - 1].push(at)
     kept = p
   }
-  return { solid: solid.filter((piece) => piece.length > 0), dashed }
+  return { solid, joins }
+}
+
+/** 切れ端とつなぎ方から、描く形を作る。つなぎは、前の切れ端の最後の点から、次の切れ端の最初の点まで */
+export function toDrawing({ solid, joins }: { solid: LatLon[][]; joins: readonly PathJoin[] }): PathDrawing {
+  const dashed: [LatLon, LatLon][] = []
+  const rail: LatLon[][] = []
+  joins.forEach((join, i) => {
+    const a = solid[i].at(-1)
+    const b = solid[i + 1]?.[0]
+    if (!a || !b) return
+    if (join.kind === 'rail') rail.push([a, ...join.path, b])
+    else dashed.push([a, b])
+  })
+  return { solid: solid.filter((piece) => piece.length > 0), dashed, rail }
 }
 
 /** 描いた形の長さ（m）。実線は点を順に、点線はまっすぐに測る */
@@ -236,5 +270,6 @@ export function drawingDistanceM(drawing: PathDrawing): number {
   let total = 0
   for (const piece of drawing.solid) for (let i = 1; i < piece.length; i++) total += distanceM(piece[i - 1], piece[i])
   for (const [a, b] of drawing.dashed) total += distanceM(a, b)
+  for (const piece of drawing.rail ?? []) for (let i = 1; i < piece.length; i++) total += distanceM(piece[i - 1], piece[i])
   return total
 }

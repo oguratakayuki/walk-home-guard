@@ -12,21 +12,26 @@
  * - 区間に分けるのは #176。それまでは、登録 1回が 1つの区間になる
  * - 「書き出す（開発用）」で、生の点・気圧・衛星を JSON にして共有シートで出す（#185）
  * - 地下・電波の弱い区間（#186）は、地図で点線にし、タイムラインに「地下（推測）」などと出す
+ * - 地下鉄に乗ったと推測した区間（#187）は、線路に沿った青い線にし、路線と乗った駅・降りた駅を出す。
+ *   推測は、路線のデータを読んだあとに求める。「確かめた」で、推測も一緒に残す
  */
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { Place, RegisteredTrip, TransportMode } from '../../core/commuteRoute.ts'
-import { placeNear, tripDrawing, tripPath, tripWeakSpans } from '../../core/commuteRoute.ts'
+import { placeNear, tripDrawing, tripPath, tripWeakSpans, withSubwayGuesses } from '../../core/commuteRoute.ts'
+import type { RailNetwork } from '../../core/railNetwork.ts'
 import { DIRECTION_TEXT, clockText, distanceText, durationText, MODE_TEXT, timeText } from './routeText.ts'
 import { LazyRouteMap as RouteMap } from './LazyRouteMap.tsx'
 import { exportRecordingFiles } from '../../sensors/recordingExport.ts'
 import { tripExportFile } from './tripExport.ts'
+import { loadRailNetwork, RAIL_ATTRIBUTION } from './railData.ts'
 
 interface Props {
   trip: RegisteredTrip
   places: readonly Place[]
   busy: boolean
   onMode: (index: number, mode: TransportMode) => void
-  onConfirm: () => void
+  /** 確かめる。地下鉄の推測を足した移動を渡す（推測も一緒に残すため） */
+  onConfirm: (shown: RegisteredTrip) => void
   onDelete: () => void
   onClose: () => void
 }
@@ -34,7 +39,22 @@ interface Props {
 // Object.keys の結果は string[] になるので、as で移動手段の型に戻す
 const MODES = Object.keys(MODE_TEXT) as TransportMode[]
 
-export function TripDetail({ trip, places, busy, onMode, onConfirm, onDelete, onClose }: Props) {
+export function TripDetail({ trip: saved, places, busy, onMode, onConfirm, onDelete, onClose }: Props) {
+  // 路線のデータ（#187）。読めるまでは null で、その間は地下の区間を点線で描く
+  const [rail, setRail] = useState<RailNetwork | null>(null)
+  const [railError, setRailError] = useState('')
+  useEffect(() => {
+    // 画面を閉じたあとに読み終えても、setState しない（React の決まった書き方）
+    let alive = true
+    loadRailNetwork()
+      .then((net) => alive && setRail(net))
+      .catch((e: unknown) => alive && setRailError(e instanceof Error ? e.message : String(e)))
+    return () => {
+      alive = false
+    }
+  }, [])
+  // 見せる移動：保存した移動に、地下鉄の推測を足したもの（保存はしない。「確かめた」で残す）
+  const trip = useMemo(() => (rail ? withSubwayGuesses(saved, rail) : saved), [saved, rail])
   const path = tripPath(trip)
   // trip が変わったときだけ求め直す（毎回作ると、地図が描き直しと位置合わせをくり返す）
   const drawing = useMemo(() => tripDrawing(trip), [trip])
@@ -80,12 +100,19 @@ export function TripDetail({ trip, places, busy, onMode, onConfirm, onDelete, on
             </span>
           </li>
         ))}
-        {spans.map((span) => (
-          <li key={`span-${span.startMs}`} className="timeline-segment note">
-            ┆ {span.underground ? '地下（推測）' : '電波が弱い'} {timeText(span.startMs)}〜{timeText(span.endMs)}・{durationText(span.endMs - span.startMs)}
-            （地図では点線）
-          </li>
-        ))}
+        {spans.map((span) =>
+          span.subway ? (
+            <li key={`span-${span.startMs}`} className="timeline-segment note">
+              ┆ 🚇 地下鉄かも（{span.subway.line}）{span.subway.from} → {span.subway.to} {timeText(span.startMs)}〜{timeText(span.endMs)}・
+              {durationText(span.endMs - span.startMs)}・{distanceText(span.subway.lengthM)}（地図では線路に沿った青い線）
+            </li>
+          ) : (
+            <li key={`span-${span.startMs}`} className="timeline-segment note">
+              ┆ {span.underground ? '地下（推測）' : '電波が弱い'} {timeText(span.startMs)}〜{timeText(span.endMs)}・{durationText(span.endMs - span.startMs)}
+              （地図では点線）
+            </li>
+          ),
+        )}
         <li className="timeline-place">
           ● {to?.name ?? '到着'} {last && timeText(last.endMs)}
         </li>
@@ -96,7 +123,7 @@ export function TripDetail({ trip, places, busy, onMode, onConfirm, onDelete, on
           <p className="note">
             道と移動手段が合っていれば「確かめた」を押してください。時刻の付いた点を消し、間引いた線だけを残します。調べたいときは、先に「書き出す」を押してください（確かめたあとは、生の点を書き出せません）。
           </p>
-          <button type="button" className="guard-start" disabled={busy} onClick={onConfirm}>
+          <button type="button" className="guard-start" disabled={busy} onClick={() => onConfirm(trip)}>
             確かめた
           </button>
         </>
@@ -114,6 +141,10 @@ export function TripDetail({ trip, places, busy, onMode, onConfirm, onDelete, on
           一覧に戻る
         </button>
       </div>
+      <p className="note">
+        {RAIL_ATTRIBUTION}
+        {railError && `（${railError}。地下の区間は点線で描きます）`}
+      </p>
       <p className="note">
         生の点 {rawCount}個・気圧 {trip.pressure?.length ?? 0}回・衛星 {trip.gnss?.length ?? 0}回{exportMessage && `／${exportMessage}`}
       </p>

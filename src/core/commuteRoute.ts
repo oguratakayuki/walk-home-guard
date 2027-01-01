@@ -14,7 +14,9 @@
  */
 import { distanceM, type LatLon } from './geo.ts'
 import { simplify, toLocal } from './routeDeviation.ts'
-import { drawingDistanceM, findWeakSpans, type PathDrawing, splitPath, type WeakSpan } from './underground.ts'
+import type { RailNetwork } from './railNetwork.ts'
+import { guessSubway } from './subwayGuess.ts'
+import { drawingDistanceM, findWeakSpans, type PathDrawing, type PathJoin, splitPath, splitPieces, toDrawing, type WeakSpan } from './underground.ts'
 
 export type Direction = 'outbound' | 'return'
 
@@ -89,6 +91,8 @@ export interface RegisteredTrip {
   line: LatLon[]
   /** line[i] から line[i + 1] を点線で描く i（地下・電波の弱い区間をまたぐ所、#186）。#186 より前の線にはない */
   dashedAfter?: number[]
+  /** dashedAfter のうち、点線のかわりに線路に沿った線で描く所（地下鉄と推測した区間、#187） */
+  railAfter?: { after: number; path: LatLon[] }[]
   /** 位置が当てにならない区間（#186）。登録を終えたときに求める。時刻だけなので、確かめたあとも残す */
   weakSpans?: WeakSpan[]
   segments: RouteSegment[]
@@ -230,11 +234,18 @@ export function confirmTrip(trip: RegisteredTrip): RegisteredTrip {
   // { ...trip, a: x } は、trip を写して a だけ変える（Ruby の trip.merge(a: x)）。rawFixes などは undefined にして消す。
   // 地下・電波の弱い区間の点は線に使わない（#186）
   // 実線の切れ端ごとに間引き、つなぐ。切れ端の境目（点線の所）は、間引きで消えないよう切れ端の端に置く
-  const drawing = splitPath(trip.fixes, trip.weakSpans ?? tripWeakSpans(trip))
+  // 地下鉄と推測した所（#187）は、線路に沿った線も残す（確かめる前に withSubwayGuesses で足しておく）
+  const spans = trip.weakSpans ?? tripWeakSpans(trip)
+  const { solid, joins } = splitPieces(trip.fixes, spans)
   const line: LatLon[] = []
   const dashedAfter: number[] = []
-  drawing.solid.forEach((piece, i) => {
-    if (i > 0) dashedAfter.push(line.length - 1)
+  const railAfter: { after: number; path: LatLon[] }[] = []
+  solid.forEach((piece, i) => {
+    if (i > 0) {
+      dashedAfter.push(line.length - 1)
+      const join = joins[i - 1]
+      if (join.kind === 'rail') railAfter.push({ after: line.length - 1, path: join.path })
+    }
     line.push(...simplifyLatLon(piece))
   })
   return {
@@ -242,6 +253,7 @@ export function confirmTrip(trip: RegisteredTrip): RegisteredTrip {
     state: 'confirmed',
     line,
     dashedAfter,
+    railAfter,
     weakSpans: trip.weakSpans ?? tripWeakSpans(trip),
     fixes: [],
     rawFixes: undefined,
@@ -269,16 +281,42 @@ export function tripPath(trip: RegisteredTrip): LatLon[] {
 export function tripDrawing(trip: RegisteredTrip): PathDrawing {
   if (trip.state !== 'confirmed') return splitPath(trip.fixes, trip.weakSpans ?? tripWeakSpans(trip))
   const dashedAfter = new Set(trip.dashedAfter ?? [])
+  // after → 線路の形（Ruby の to_h { |r| [r.after, r.path] }）
+  const railAfter = new Map((trip.railAfter ?? []).map((r) => [r.after, r.path]))
   const solid: LatLon[][] = [[]]
-  const dashed: [LatLon, LatLon][] = []
+  const joins: PathJoin[] = []
   trip.line.forEach((p, i) => {
     solid[solid.length - 1].push(p)
     if (dashedAfter.has(i) && trip.line[i + 1]) {
-      dashed.push([p, trip.line[i + 1]])
+      const path = railAfter.get(i)
+      joins.push(path ? { kind: 'rail', path } : { kind: 'dashed' })
       solid.push([])
     }
   })
-  return { solid: solid.filter((piece) => piece.length > 0), dashed }
+  return toDrawing({ solid, joins })
+}
+
+/**
+ * 地下と判定した区間に、地下鉄の推測を足す（#187）。線路のデータを読んだあと、画面で呼ぶ。
+ * 区間が 1つだけの移動（#176 より前）は、その長さも、線路に沿った線で測り直す。
+ * 確かめたあとの移動は、確かめたときの推測を残しているので、そのまま返す
+ */
+export function withSubwayGuesses(trip: RegisteredTrip, net: RailNetwork): RegisteredTrip {
+  if (trip.state === 'confirmed') return trip
+  const spans = (trip.weakSpans ?? tripWeakSpans(trip)).map((span) => {
+    if (!span.underground) return span
+    // 区間の前で最後・後で最初の地上の点（区間の始まりと終わりは、間引いた点の時刻にそろえてある）
+    const before = trip.fixes.findLast((f) => f.tMs <= span.startMs)
+    const after = trip.fixes.find((f) => f.tMs >= span.endMs)
+    const subway = before && after ? guessSubway(before, after, net) : null
+    // subway がなければ、前の推測を消す（...span から subway を外す。Ruby の span.except(:subway)）
+    const { subway: _old, ...rest } = span
+    return subway ? { ...rest, subway } : rest
+  })
+  const next = { ...trip, weakSpans: spans }
+  if (trip.segments.length !== 1) return next
+  const distanceM = drawingDistanceM(splitPath(trip.fixes, spans))
+  return { ...next, segments: [{ ...trip.segments[0], distanceM }] }
 }
 
 /** その点を半径の中に含む場所（いちばん近いもの）。どこでもなければ null */

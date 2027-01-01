@@ -81,11 +81,14 @@ export function RouteMap({ drawing, places, pending, onLongPress }: Props) {
     if (pending) L.circleMarker(toLatLng(pending), { radius: 8, color: '#c0392b', fillOpacity: 0.6 }).addTo(overlay)
     const pieces = drawing?.solid.filter((piece) => piece.length >= 2) ?? []
     const gaps = drawing?.dashed ?? []
-    if (pieces.length > 0 || gaps.length > 0) {
+    const rails = drawing?.rail ?? []
+    if (pieces.length > 0 || gaps.length > 0 || rails.length > 0) {
       // 実線は切れ端ごとに、点線は dashArray（線 8px・すき間 8px）で描く
       const lines = [
         ...pieces.map((piece) => L.polyline(piece.map(toLatLng), { color: '#c0392b', weight: 4 })),
         ...gaps.map(([a, b]) => L.polyline([toLatLng(a), toLatLng(b)], { color: '#c0392b', weight: 3, dashArray: '8 8' })),
+        // 地下鉄と推測した所（#187）は、線路に沿った線を青で描く（点から描いた線と見分けるため）
+        ...rails.map((rail) => L.polyline(rail.map(toLatLng), { color: '#1f6fb2', weight: 4 })),
       ]
       lines.forEach((line) => line.addTo(overlay))
       map.fitBounds(L.featureGroup(lines).getBounds(), { padding: [24, 24] })
