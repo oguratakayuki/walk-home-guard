@@ -9,7 +9,8 @@
  * ```
  * - 移動手段を押すと、選び直せる（直した区間は「直した」と出し、推測し直しても変えない）
  * - 「確かめた」を押すと、生の点を消して、間引いた線と区間だけを残す（confirmTrip）
- * - 区間に分けるのは #176。それまでは、登録 1回が 1つの区間になる
+ * - 区間は、地下・電波の弱い区間の始まりと終わりで分け、区間ごとに移動手段を選べる（#196、splitAtSpans）。
+ *   徒歩・電車などの推測と、好きな時刻で分けるのは #176・#188
  * - 「書き出す（開発用）」で、生の点・気圧・衛星を JSON にして共有シートで出す（#185）
  * - 地下・電波の弱い区間（#186）は、地図で点線にし、タイムラインに「地下（推測）」などと出す
  * - 地下鉄に乗ったと推測した区間（#187）は、線路に沿った青い線にし、路線と乗った駅・降りた駅を出す。
@@ -17,7 +18,8 @@
  */
 import { useEffect, useMemo, useState } from 'react'
 import type { Place, RegisteredTrip, TransportMode } from '../../core/commuteRoute.ts'
-import { placeNear, tripDrawing, tripPath, tripWeakSpans, withSubwayGuesses } from '../../core/commuteRoute.ts'
+import { placeNear, splitAtSpans, tripDrawing, tripPath, tripWeakSpans, withSubwayGuesses } from '../../core/commuteRoute.ts'
+import type { WeakSpan } from '../../core/underground.ts'
 import type { RailNetwork } from '../../core/railNetwork.ts'
 import { DIRECTION_TEXT, clockText, distanceText, durationText, MODE_TEXT, timeText } from './routeText.ts'
 import { LazyRouteMap as RouteMap } from './LazyRouteMap.tsx'
@@ -29,7 +31,8 @@ interface Props {
   trip: RegisteredTrip
   places: readonly Place[]
   busy: boolean
-  onMode: (index: number, mode: TransportMode) => void
+  /** 移動手段を直す。区間に分けた移動を渡す（分けた形も一緒に残すため、#196） */
+  onMode: (shown: RegisteredTrip, index: number, mode: TransportMode) => void
   /** 確かめる。地下鉄の推測を足した移動を渡す（推測も一緒に残すため） */
   onConfirm: (shown: RegisteredTrip) => void
   onDelete: () => void
@@ -53,8 +56,12 @@ export function TripDetail({ trip: saved, places, busy, onMode, onConfirm, onDel
       alive = false
     }
   }, [])
-  // 見せる移動：保存した移動に、地下鉄の推測を足したもの（保存はしない。「確かめた」で残す）
-  const trip = useMemo(() => (rail ? withSubwayGuesses(saved, rail) : saved), [saved, rail])
+  // 見せる移動：保存した移動に、地下鉄の推測を足し、地下の区間の前後で分けたもの（#187・#196）。
+  // 保存はしない。手段を直したときと「確かめた」で、この形を残す
+  const trip = useMemo(() => splitAtSpans(rail ? withSubwayGuesses(saved, rail) : saved), [saved, rail])
+  // 路線のデータを読み終えるまで（読めなかったときを除く）は、手段を直させない。
+  // 先に直すと、地下鉄の推測の前の分け方が残ってしまうため
+  const railSettled = rail !== null || railError !== ''
   const path = tripPath(trip)
   // trip が変わったときだけ求め直す（毎回作ると、地図が描き直しと位置合わせをくり返す）
   const drawing = useMemo(() => tripDrawing(trip), [trip])
@@ -84,35 +91,41 @@ export function TripDetail({ trip: saved, places, busy, onMode, onConfirm, onDel
         <li className="timeline-place">
           ● {from?.name ?? '出発'} {first && timeText(first.startMs)}
         </li>
-        {trip.segments.map((segment, i) => (
-          <li key={segment.startMs} className="timeline-segment">
-            <select value={segment.mode} disabled={busy} onChange={(e) => onMode(i, e.target.value as TransportMode)} aria-label="移動手段">
-              {MODES.map((mode) => (
-                <option key={mode} value={mode}>
-                  {MODE_TEXT[mode]}
-                </option>
-              ))}
-            </select>
-            <span className="note">
-              {' '}
-              {timeText(segment.startMs)}〜{timeText(segment.endMs)}・{durationText(segment.endMs - segment.startMs)}・
-              {distanceText(segment.distanceM)}（{segment.modeBy === 'user' ? '直した' : '推測'}）
-            </span>
-          </li>
-        ))}
-        {spans.map((span) =>
-          span.subway ? (
-            <li key={`span-${span.startMs}`} className="timeline-segment note">
-              ┆ 🚇 地下鉄かも（{span.subway.line}）{span.subway.from} → {span.subway.to} {timeText(span.startMs)}〜{timeText(span.endMs)}・
-              {durationText(span.endMs - span.startMs)}・{distanceText(span.subway.lengthM)}（地図では線路に沿った青い線）
+        {trip.segments.map((segment, i) => {
+          // この区間が、地下・電波の弱い区間そのものなら、その中身も出す
+          const span = spans.find((s) => s.startMs === segment.startMs && s.endMs === segment.endMs)
+          return (
+            <li key={segment.startMs} className="timeline-segment">
+              {span ? '┆ ' : '│ '}
+              <select
+                value={segment.mode}
+                disabled={busy || !railSettled}
+                onChange={(e) => onMode(trip, i, e.target.value as TransportMode)}
+                aria-label={`移動手段（${timeText(segment.startMs)}〜${timeText(segment.endMs)}）`}
+              >
+                {MODES.map((mode) => (
+                  <option key={mode} value={mode}>
+                    {MODE_TEXT[mode]}
+                  </option>
+                ))}
+              </select>
+              <span className="note">
+                {' '}
+                {timeText(segment.startMs)}〜{timeText(segment.endMs)}・{durationText(segment.endMs - segment.startMs)}・
+                {distanceText(segment.distanceM)}（{segment.modeBy === 'user' ? '直した' : '推測'}）
+              </span>
+              {span && <div className="note">{spanText(span)}</div>}
             </li>
-          ) : (
+          )
+        })}
+        {/* 区間に分けていない移動（確かめたあとの、#196 より前の移動）は、地下の区間を別の行で出す */}
+        {spans
+          .filter((span) => !trip.segments.some((s) => s.startMs === span.startMs && s.endMs === span.endMs))
+          .map((span) => (
             <li key={`span-${span.startMs}`} className="timeline-segment note">
-              ┆ {span.underground ? '地下（推測）' : '電波が弱い'} {timeText(span.startMs)}〜{timeText(span.endMs)}・{durationText(span.endMs - span.startMs)}
-              （地図では点線）
+              ┆ {spanText(span)} {timeText(span.startMs)}〜{timeText(span.endMs)}・{durationText(span.endMs - span.startMs)}
             </li>
-          ),
-        )}
+          ))}
         <li className="timeline-place">
           ● {to?.name ?? '到着'} {last && timeText(last.endMs)}
         </li>
@@ -150,4 +163,10 @@ export function TripDetail({ trip: saved, places, busy, onMode, onConfirm, onDel
       </p>
     </div>
   )
+}
+
+/** 地下・電波の弱い区間の中身（地図での描き方も添える） */
+function spanText(span: WeakSpan): string {
+  if (span.subway) return `🚇 地下鉄かも（${span.subway.line}）${span.subway.from} → ${span.subway.to}・線路 ${distanceText(span.subway.lengthM)}（地図では線路に沿った青い線）`
+  return `${span.underground ? '地下（推測）' : '電波が弱い'}（地図では点線）`
 }

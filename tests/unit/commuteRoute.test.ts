@@ -29,12 +29,14 @@ import {
   shouldAutoStop,
   shouldKeep,
   simplifyLatLon,
+  splitAtSpans,
   trimStationaryTail,
   tripDrawing,
   tripPath,
   withSubwayGuesses,
 } from '../../src/core/commuteRoute.ts'
 import { distanceM } from '../../src/core/geo.ts'
+import { drawingDistanceM } from '../../src/core/underground.ts'
 import { buildRailNetwork } from '../../src/core/railNetwork.ts'
 import { RAIL } from './railFixture.ts'
 
@@ -234,20 +236,21 @@ describe('地下・電波の弱い区間（#186）：終えたとき・確かめ
   })
 })
 
+/**
+ * 架空1号線（railFixture.ts）の A の南 300m から北へ歩き、A の近くで地下に入る → 15分途切れる →
+ * C の近く（北 5060m）に出て、北へ歩く、の登録。
+ * pressureRise が 0 なら、同じ形で地上（気圧が変わらない）を通ったことにする
+ */
+function subwayTrip(pressureRise: number): RegisteredTrip {
+  const fixes: RouteFix[] = []
+  for (let t = 0; t <= 200; t += 10) fixes.push(fix(-300 + t * 1.1, t))
+  for (let t = 1100; t <= 1300; t += 10) fixes.push(fix(5060 + (t - 1100) * 1.1, t))
+  const pressure = []
+  for (let t = 0; t <= 1300; t += 5) pressure.push({ tMs: t * 1000, hPa: 1010 + (t > 200 && t < 1100 ? pressureRise : 0) })
+  return finishTrip({ ...newTrip('outbound', 0), fixes, rawFixes: fixes, pressure })!
+}
+
 describe('地下鉄の推測（#187）：withSubwayGuesses と、確かめたあと', () => {
-  /**
-   * 架空1号線（railFixture.ts）の A の南 300m から北へ歩き、A の近くで地下に入る → 15分途切れる →
-   * C の近く（北 5060m）に出て、北へ歩く、の登録。
-   * pressureRise が 0 なら、同じ形で地上（気圧が変わらない）を通ったことにする
-   */
-  function subwayTrip(pressureRise: number): RegisteredTrip {
-    const fixes: RouteFix[] = []
-    for (let t = 0; t <= 200; t += 10) fixes.push(fix(-300 + t * 1.1, t))
-    for (let t = 1100; t <= 1300; t += 10) fixes.push(fix(5060 + (t - 1100) * 1.1, t))
-    const pressure = []
-    for (let t = 0; t <= 1300; t += 5) pressure.push({ tMs: t * 1000, hPa: 1010 + (t > 200 && t < 1100 ? pressureRise : 0) })
-    return finishTrip({ ...newTrip('outbound', 0), fixes, rawFixes: fixes, pressure })!
-  }
   const net = buildRailNetwork(RAIL)
 
   it('地下の区間に、推測（A → C）を足し、長さを線路で測り直す', () => {
@@ -276,5 +279,76 @@ describe('地下鉄の推測（#187）：withSubwayGuesses と、確かめたあ
     assert.deepEqual([drawing.dashed.length, drawing.rail?.length], [0, 1])
     // 確かめたあとは、路線のデータが変わっても、残した推測のまま
     assert.equal(withSubwayGuesses(confirmed, buildRailNetwork({ ...RAIL, stations: [] })), confirmed)
+  })
+})
+
+describe('splitAtSpans：地下の区間の前後で分ける（#196）', () => {
+  /**
+   * 何を：登録 1回の区間（仮の 1つ）を、地下・電波の弱い区間の始まりと終わりで分けること。
+   * 何のために：分けた区間ごとに、移動手段を選べるようにする（PM 2027-01-02）。
+   * 何を担保するか：分け方・長さ・手段の初めの値と、本人が直した手段を引き継ぐこと。
+   * 登録は、#187 と同じ subwayTrip（A の近くで地下に入り、C の近くに出る）
+   */
+  const net = buildRailNetwork(RAIL)
+  const total = (t: RegisteredTrip) => t.segments.reduce((m, s) => m + s.distanceM, 0)
+
+  it('地下鉄と推測した区間：地上・地下鉄・地上の 3つに分け、地下鉄の区間ははじめから「地下鉄」（推測）', () => {
+    const split = splitAtSpans(withSubwayGuesses(subwayTrip(1.5), net))
+    assert.deepEqual(
+      split.segments.map((s) => [s.startMs / 1000, s.endMs / 1000, s.mode, s.modeBy]),
+      [
+        [0, 200, 'unknown', 'inferred'],
+        [200, 1100, 'subway', 'inferred'],
+        // 終わりの 10秒は、止まっていた分として切られる（trimStationaryTail）
+        [1100, 1290, 'unknown', 'inferred'],
+      ],
+    )
+    // 地上は 220m と 209m（秒速 1.1m で 200秒・190秒）。地下鉄は線路に沿った長さ（5km ＋ 前後の点から駅まで）
+    const [a, b, c] = split.segments.map((s) => s.distanceM)
+    assert.ok(Math.abs(a - 220) < 1 && Math.abs(c - 209) < 1, `${a} ${c}`)
+    assert.ok(b > 5000 && b < 5200, `${b}`)
+    // 足すと、地図の線の長さと同じ（タイムラインと地図で、長さが食い違わない）
+    assert.ok(Math.abs(total(split) - drawingDistanceM(tripDrawing(split))) < 1)
+  })
+
+  it('推測できない地下・電波の弱い区間も分ける。手段は元のまま、長さは点線（まっすぐ）', () => {
+    const split = splitAtSpans(subwayTrip(0))
+    assert.deepEqual(
+      split.segments.map((s) => s.mode),
+      ['unknown', 'unknown', 'unknown'],
+    )
+    assert.ok(Math.abs(split.segments[1].distanceM - distanceM(fix(-80, 200), fix(5060, 1100))) < 1)
+  })
+
+  it('本人が直した手段は、分けた区間のどれにも引き継ぐ（推測で上書きしない、ADR-011 の 2）', () => {
+    const edited = setSegmentMode(withSubwayGuesses(subwayTrip(1.5), net), 0, 'bus')
+    assert.deepEqual(
+      splitAtSpans(edited).segments.map((s) => [s.mode, s.modeBy]),
+      [
+        ['bus', 'user'],
+        ['bus', 'user'],
+        ['bus', 'user'],
+      ],
+    )
+  })
+
+  it('分けたあと：1つだけ直せて、開き直しても分け直さない。確かめたあとも区間が残る', () => {
+    const split = splitAtSpans(withSubwayGuesses(subwayTrip(1.5), net))
+    const edited = setSegmentMode(split, 0, 'walk')
+    assert.deepEqual(
+      edited.segments.map((s) => s.mode),
+      ['walk', 'subway', 'unknown'],
+    )
+    assert.equal(splitAtSpans(withSubwayGuesses(edited, net)).segments.length, 3)
+    const confirmed = confirmTrip(edited)
+    assert.equal(confirmed.segments.length, 3)
+    assert.equal(splitAtSpans(confirmed), confirmed)
+  })
+
+  it('地下・電波の弱い区間がない移動は、そのまま（同じものを返す）', () => {
+    const fixes: RouteFix[] = []
+    for (let t = 0; t <= 120; t += 10) fixes.push(fix(t * 1.5, t))
+    const trip = finishTrip({ ...newTrip('outbound', 0), fixes })!
+    assert.equal(splitAtSpans(trip), trip)
   })
 })

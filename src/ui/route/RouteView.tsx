@@ -48,7 +48,7 @@ export function RouteView({ onRecordingChange }: { onRecordingChange: (recording
           trip={opened}
           places={r.places}
           busy={r.busy}
-          onMode={(i, mode) => r.setMode(opened, i, mode)}
+          onMode={(shown, i, mode) => r.setMode(shown, i, mode)}
           onConfirm={(shown) => r.confirm(shown)}
           onDelete={() => {
             r.removeTrip(opened.id)

@@ -319,6 +319,51 @@ export function withSubwayGuesses(trip: RegisteredTrip, net: RailNetwork): Regis
   return { ...next, segments: [{ ...trip.segments[0], distanceM }] }
 }
 
+/**
+ * 区間を、地下・電波の弱い区間の始まりと終わりで分ける（#196、PM 2027-01-02）。
+ * 分けた区間ごとに、移動手段を選べるようにするため。
+ * ```
+ * 分ける前： [──────────── 17:44〜18:46 ────────────]
+ * 分けたあと：[17:44〜17:45][┆ 17:45〜18:11 ┆][18:11〜18:46]
+ * ```
+ * - 分けるのは、区間が 1つだけ（#176 より前の仮の区間）で、確かめる前の移動だけ。
+ *   確かめたあとは時刻の付いた点がなく、区間ごとの長さを測れないため
+ * - 手段の初めの値：元の区間を本人が直していれば、その手段をどの区間にも引き継ぐ。
+ *   推測のままなら、地下鉄と推測した区間（#187）を「地下鉄」にし、ほかは元のまま
+ * - 長さ：地上の区間は点を順に結んだ長さ。地下の区間は、前後の点をまっすぐ（点線）か、線路に沿って（青い線）結んだ長さ。
+ *   足すと、地図の線の長さ（drawingDistanceM）と同じになる
+ */
+export function splitAtSpans(trip: RegisteredTrip): RegisteredTrip {
+  const spans = trip.weakSpans ?? []
+  const [whole] = trip.segments
+  if (trip.state === 'confirmed' || trip.segments.length !== 1 || spans.length === 0) return trip
+  // 区間の中にかかる所だけ（はみ出た分は、区間の端で切る）
+  const inside = spans
+    .filter((s) => s.endMs > whole.startMs && s.startMs < whole.endMs)
+    .map((s) => ({ ...s, startMs: Math.max(s.startMs, whole.startMs), endMs: Math.min(s.endMs, whole.endMs) }))
+  if (inside.length === 0) return trip
+  const segments: RouteSegment[] = []
+  // 区間の切れ目を前から順に置く。地上 → 地下 → 地上 → …
+  let cursor = whole.startMs
+  const push = (startMs: number, endMs: number, mode: TransportMode, distanceM: number) => {
+    if (endMs <= startMs) return
+    const keep = whole.modeBy === 'user'
+    segments.push({ startMs, endMs, mode: keep ? whole.mode : mode, modeBy: whole.modeBy, distanceM })
+  }
+  const solidM = (startMs: number, endMs: number) => pathDistanceM(trip.fixes.filter((f) => f.tMs >= startMs && f.tMs <= endMs))
+  for (const span of inside) {
+    push(cursor, span.startMs, whole.mode, solidM(cursor, span.startMs))
+    // 区間の始まりと終わりは、間引いた点の時刻にそろえてある（snapSpan）
+    const before = trip.fixes.findLast((f) => f.tMs <= span.startMs)
+    const after = trip.fixes.find((f) => f.tMs >= span.endMs)
+    const joinM = before && after ? pathDistanceM(span.subway ? [before, ...span.subway.path, after] : [before, after]) : 0
+    push(span.startMs, span.endMs, span.subway ? 'subway' : whole.mode, joinM)
+    cursor = span.endMs
+  }
+  push(cursor, whole.endMs, whole.mode, solidM(cursor, whole.endMs))
+  return { ...trip, segments }
+}
+
 /** その点を半径の中に含む場所（いちばん近いもの）。どこでもなければ null */
 export function placeNear(places: readonly Place[], p: LatLon | undefined): Place | null {
   if (!p) return null

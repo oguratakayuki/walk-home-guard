@@ -91,7 +91,7 @@ flowchart TD
 | `TransportTracker` | `src/core/transport.ts` | 今の動きと速さ（`pushSpeed`）から、移動手段（歩き・乗り物・分からない）を決める（#82・ADR-006）。速さが分かれば速さで、分からなければ動きで決める。見守り画面（#15）で「警戒を上げていません」と出すのは、この結果から決まる `alert.gated` |
 | `HandlingTracker` | `src/core/handling.ts` | 操作の知らせ（`pushHandling`）から、今スマホを操作中かを決める（#103）。前に出ている間と、タッチから 5秒。操作中は、警戒レベルが Lv.2 の「動き」を傾きの変化を除いたまとまりで見る |
 | `RisePolicy` | `src/core/risePolicy.ts` | 今の動きと移動手段から、警戒レベルを上げてよいかを決める（[ADR-006](design/adr-006-transport-roles.md)・#93）。移動手段をどう決めたかは見ない |
-| `commuteRoute` | `src/core/commuteRoute.ts` | 登録した移動の計算（#175・ADR-011）。点の間引き（10秒か 20m・精度 50m 以下）、押し忘れ（3時間で止める・着いて 10分で知らせる）、終えたときに止まっていた分を切る、確かめたら生の点を消して 10m で間引いた線だけを残す |
+| `commuteRoute` | `src/core/commuteRoute.ts` | 登録した移動の計算（#175・ADR-011）。点の間引き（10秒か 20m・精度 50m 以下）、押し忘れ（3時間で止める・着いて 10分で知らせる）、終えたときに止まっていた分を切る、確かめたら生の点を消して 10m で間引いた線だけを残す。区間を地下の区間の前後で分ける（#196） |
 | `underground` | `src/core/underground.ts` | 地下・電波の弱い区間（#186・ADR-011 の追記）。途切れ・時速 150km より速い点・衛星の不足から区間を見つけ、気圧で地下かを決める。区間の点を線に使わず、前後を点線でつなぐ |
 | `railNetwork` | `src/core/railNetwork.ts` | 路線と駅（#187）。線路の線の頂点をつなぎ、駅から駅までの線路の形と長さを求める。データは `public/data/rail-fukuoka.json`（国土数値情報の鉄道データを加工したもの） |
 | `subwayGuess` | `src/core/subwayGuess.ts` | 地下の区間が地下鉄に乗ったものかの推測（#187・ADR-011 の追記）。前後の地上の点の 500m 以内の駅の組で、線路の長さ ÷ 時間が時速 6〜60km に入るもの。推測した区間は、線路に沿った青い線で描く |
