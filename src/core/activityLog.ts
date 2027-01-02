@@ -6,7 +6,7 @@
  * | 行 | 中身 | 1時間あたり |
  * |----|------|-------------|
  * | S  | 10秒ごとのまとめ：各動きの回数と、歩行のリズム・揺れ・回転・速さ（#82）の中央値と最大 | 360行 |
- * | E  | 出来事：乗り物の中とみなした・降りた、レベルの変化、上げるのを休む・再開、センサーの停止・復帰 | 数十行 |
+ * | E  | 出来事：乗り物の中とみなした・降りた、置いてあるとみなした・手に取った（#147）、レベルの変化、上げるのを休む・再開、センサーの停止・復帰 | 数十行 |
  * | D  | 「乗り物の中とみなした」の直前 10秒の、0.5秒ごとの値 | 出来事ごとに 20行 |
  * | M  | PM が押した「今していること」 | 押した回数 |
  *
@@ -131,6 +131,8 @@ export class ActivityLog {
       this.add(tick.t, 'E', '乗り物の中とみなした')
     }
     if (tick.transport.mode !== 'vehicle' && before?.transport.mode === 'vehicle') this.add(tick.t, 'E', '乗り物から降りたとみなした')
+    if (tick.placed && before && !before.placed) this.add(tick.t, 'E', '置いてあるとみなした')
+    if (!tick.placed && before?.placed) this.add(tick.t, 'E', '手に取ったとみなした')
     if (before && tick.alert.gated !== before.alert.gated) this.add(tick.t, 'E', tick.alert.gated ? '上げるのを休む' : '上げるのを再開')
     if (tick.alert.changed && tick.alert.level !== null) this.add(tick.t, 'E', `Lv.${tick.alert.level}`)
   }

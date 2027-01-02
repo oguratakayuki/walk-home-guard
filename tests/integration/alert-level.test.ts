@@ -255,3 +255,29 @@ describe('機能7：警戒レベル — スマホを操作している間（#103
     assert.deepEqual(changes((await runRecording(whileHandling('silentStruggle'))).states), ['62:0', '87:1'])
   })
 })
+
+/**
+ * 機能7：机などに置いたスマホ（#147）。実機（12/23 19:53、机に 71分）で、置いたスマホに物が当たって Lv.2 が出た。
+ * 置いてある（揺れも回転もほぼ 0 が 30秒）間は上げない。手に取って歩き出したら、元の判定に戻ることも確かめる。
+ */
+describe('機能7：警戒レベル — 机などに置いたスマホ（#147）', () => {
+  it('置いて 1分後に物が当たる（132秒、大きな揺れと大きな音）：Lv.0 のまま。置いてあると見分けなければ Lv.2', async () => {
+    assert.deepEqual(changes(await levelsOf('deskBump')), ['62:0'])
+    const { ticks } = await runRecording(synthesizeScenario('deskBump'), undefined, { placement: { enterSec: Infinity } })
+    assert.equal(Math.max(...ticks.map((t) => t.alert.level ?? 0)), 2)
+  })
+
+  it('手に取って歩き出し、立ち止まったところをつかまれて叫ぶ（175秒）：今までどおり 2秒後に Lv.2', async () => {
+    const recording = synthesize([
+      { durationSec: 70, gait: 'walk', sound: 'street' },
+      { durationSec: 60, gait: 'desk', sound: 'street' },
+      { durationSec: 30, gait: 'walk', sound: 'street' },
+      { durationSec: 15, gait: 'still', sound: 'street' },
+      { durationSec: 6, gait: 'struggle', sound: 'scream', label: 'grabbed' },
+    ])
+    const { ticks, states } = await runRecording(recording)
+    assert.ok(between(ticks, 102, 129).every((t) => t.placed), '机の上では置いてある')
+    assert.ok(between(ticks, 136, 180).every((t) => !t.placed), '手に取って 5秒で、置いてある状態を抜ける')
+    assert.deepEqual(changes(states).filter((c) => c.endsWith(':2')), ['177:2'])
+  })
+})

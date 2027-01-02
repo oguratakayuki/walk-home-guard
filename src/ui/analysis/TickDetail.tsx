@@ -36,6 +36,7 @@ export function TickDetail({ tick }: { tick: PipelineTick }) {
       <h3>
         {tick.t}秒：Lv.{alert.level}・{ACTIVITY_LABELS[activity]}
         {transport.mode === 'vehicle' && '（乗り物の中）'}
+        {tick.placed && '・置いてある'}
         {alert.gated && '・上げるのを休み中'}
         {alert.suppressed && '・解除のあとで抑止中'}
         {alert.handling && '・操作中'}

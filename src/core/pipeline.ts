@@ -25,8 +25,9 @@ import { type AnomalyOptions, type AnomalyResult, AnomalyScorer } from './anomal
 import { type AudioFeatureOptions, type AudioFeatures, AudioFeatureExtractor } from './audioFeatures.ts'
 import { type HandlingOptions, type HandlingSample, HandlingTracker } from './handling.ts'
 import { FEATURE_GROUPS, FEATURES, featureVector, UPPER_ONLY, VARIANCE_FLOOR } from './featureVector.ts'
-import { type Activity, type MotionActivityOptions, MotionActivityTracker } from './motionActivity.ts'
+import { type Activity, isOnFoot, type MotionActivityOptions, MotionActivityTracker } from './motionActivity.ts'
 import { type MotionFeatureOptions, type MotionFeatures, MotionFeatureExtractor } from './motionFeatures.ts'
+import { type PlacementOptions, PlacementTracker } from './placement.ts'
 import { RisePolicy, type RisePolicyOptions } from './risePolicy.ts'
 import { type TransportOptions, type TransportState, TransportTracker } from './transport.ts'
 import type { MotionSample, SpeedSample } from './signals.ts'
@@ -42,6 +43,7 @@ export interface PipelineOptions {
   rise?: RisePolicyOptions
   review?: ActivityReviewOptions
   handling?: HandlingOptions
+  placement?: PlacementOptions
   /**
    * 片方だけが届いて、待ち合わせを待っている特徴量の上限（件数）。既定 20（0.5秒ごとなら 10秒分）。
    * 片方の入力が止まったときに、待ちが増え続けないようにする
@@ -62,6 +64,8 @@ export interface PipelineTick {
   rawActivity: Activity
   /** 移動手段（歩き・乗り物・分からない。#82・ADR-006） */
   transport: TransportState
+  /** 机などに置いてあるか（#147）。置いてある間は、上げない・普段の状態を覚えない */
+  placed: boolean
   anomaly: AnomalyResult
   alert: AlertState
 }
@@ -81,6 +85,7 @@ export class DetectionPipeline {
   private readonly risePolicy: RisePolicy
   private readonly reviewOptions: ActivityReviewOptions
   private readonly handling: HandlingTracker
+  private readonly placement: PlacementTracker
   private readonly maxPending: number
 
   /**
@@ -112,6 +117,7 @@ export class DetectionPipeline {
     this.risePolicy = new RisePolicy(options.rise)
     this.reviewOptions = options.review ?? {}
     this.handling = new HandlingTracker(options.handling)
+    this.placement = new PlacementTracker(options.placement)
     this.maxPending = options.maxPending ?? 20
   }
 
@@ -177,14 +183,20 @@ export class DetectionPipeline {
     const rawActivity = this.motionActivity.push(motion)
     const transport = this.transport.push(motion.t, rawActivity)
     // 大きな揺れだが、腕を振って歩く速さで進んでいれば「歩く」（#120）。②には渡さない（②の速さで見直すため）
-    const activity = reviewActivity(rawActivity, motion, transport, this.reviewOptions)
+    const reviewed = reviewActivity(rawActivity, motion, transport, this.reviewOptions)
+    // 置いてある間の「歩く・走る」は、リズムの探し方が雑音を拾ったもの。「揺れない」にする（#147）。
+    // こうしないと、机の上で普段の状態を覚え、直近 2分に歩いたことにもなる
+    const placed = this.placement.push(motion)
+    const activity: Activity = placed && isOnFoot(reviewed) ? 'still' : reviewed
     // 「普段の状態」は、歩いている間だけ覚える（走る・止まる・乗り物の中は覚えない。#56）。手に持って腕を振る歩きも覚える
     const anomaly = this.scorer.push(audio.t, x, activity === 'walk')
     // 大きな揺れを「歩く」に見直したら、その動きの外れは腕振りで説明できる。Lv.2 の「動き」に数えない（#102）
     const motionExplained = rawActivity === 'largeShake' && activity === 'walk'
     // 上げてよいかの結果は alert.gated に残る
-    const alert = this.machine.push(anomaly, this.risePolicy.push(motion.t, activity, transport), this.handling.isHandling(audio.t), motionExplained)
-    return [{ t: audio.t, audio, motion, x, activity, rawActivity, transport, anomaly, alert }]
+    // 置いてある間は上げない（#147）。警戒の方針の記憶（直近に歩いたか）は、置いてある間も進める
+    const mayRise = this.risePolicy.push(motion.t, activity, transport) && !placed
+    const alert = this.machine.push(anomaly, mayRise, this.handling.isHandling(audio.t), motionExplained)
+    return [{ t: audio.t, audio, motion, x, activity, rawActivity, transport, placed, anomaly, alert }]
   }
 }
 

@@ -43,6 +43,7 @@ function tick(t: number, { level = 0, d2 = 5, gated = false, inVehicle = false, 
     activity: inVehicle ? 'smallShake' : 'walk',
     rawActivity: inVehicle ? 'smallShake' : 'walk',
     transport: { t, mode: inVehicle ? 'vehicle' : 'foot', by: 'motion', movingByVehicle: inVehicle, speedMps: null },
+    placed: false,
     anomaly: {
       t,
       calibrating,

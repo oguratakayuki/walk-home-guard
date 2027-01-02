@@ -25,6 +25,7 @@ export const SCENARIO_LABELS: Record<ScenarioName, { title: string; expect: stri
   swingWalkThenLoud: { title: '腕を振って歩き出した直後に、大きな声（位置の速さつき）', expect: 'Lv.1 止まり。Lv.2 にしない' },
   grabbedWhileWalking: { title: '歩いている途中でつかまれ、叫ぶ（速さは歩く速さのまま）', expect: 'Lv.2 まで上がる' },
   silentStruggle: { title: '立ち止まったところを、声を出さずにもみ合う', expect: 'Lv.1 以上（見逃さない）' },
+  deskBump: { title: '机に置いたスマホに、物が当たる', expect: '置いてあるので上げない（Lv.0 のまま）' },
 }
 
 /** 特徴量の名前（featureVector.ts の FEATURES の name）→ 画面の名前と単位 */

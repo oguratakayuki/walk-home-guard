@@ -20,7 +20,7 @@ import type { Label, Recording } from './SensorSource.ts'
  * スマホを手に持って、腕を振って歩く（腕の振りの揺れで 1歩ごとの揺れが埋もれ、回転が 2歩ごとにくり返す。#120）。
  * 電車・バス・もみ合い・手に持って立つは、歩行のリズムがない動き。#56（歩いている間だけ警戒する）で、見分けられるかを確かめる
  */
-export type Gait = 'still' | 'walk' | 'run' | 'pocketWalk' | 'swingWalk' | 'train' | 'bus' | 'struggle' | 'handheld'
+export type Gait = 'still' | 'desk' | 'walk' | 'run' | 'pocketWalk' | 'swingWalk' | 'train' | 'bus' | 'struggle' | 'handheld'
 
 /**
  * 周りの音：静か／街の雑音（車の走行音のような低い音）／叫び声／クラクション／
@@ -188,6 +188,16 @@ export const SCENARIOS = {
     { durationSec: 15, gait: 'still', sound: 'street' },
     { durationSec: 10, gait: 'struggle', sound: 'street', label: 'struggle' },
   ],
+  /**
+   * 歩いたあと、スマホを机に置く。1分後に物が当たり（2秒の大きな揺れと大きな音）、また静かになる（#147）。
+   * 置いてある（静かなまま 30秒）ので、当たっても上げないでほしい。歩いてから 2分以内なので、置いてあると見分けなければ上がる
+   */
+  deskBump: [
+    { durationSec: 70, gait: 'walk', sound: 'street' },
+    { durationSec: 60, gait: 'desk', sound: 'street' },
+    { durationSec: 2, gait: 'struggle', sound: 'scream', label: 'bump' },
+    { durationSec: 30, gait: 'desk', sound: 'street' },
+  ],
 } satisfies Record<string, Segment[]>
 // `satisfies` は「この型に合っているか」を確かめるだけで、値の型を広げない。
 // そのため、keyof typeof SCENARIOS が 'normalWalk' | 'suddenRunAndScream' | ... のまま残る
@@ -226,7 +236,7 @@ export function synthesize(segments: Segment[], options: SyntheticOptions = {}):
     const first = Math.ceil(startSec * motionRateHz)
     for (let i = first; i / motionRateHz < endSec; i++) {
       const t = i / motionRateHz
-      if (segment.gait === 'still' || segment.gait === 'walk' || segment.gait === 'run' || segment.gait === 'pocketWalk' || segment.gait === 'swingWalk') {
+      if (segment.gait === 'still' || segment.gait === 'desk' || segment.gait === 'walk' || segment.gait === 'run' || segment.gait === 'pocketWalk' || segment.gait === 'swingWalk') {
         const gait = GAIT_PARAMS[segment.gait]
         gaitPhase += (2 * Math.PI * gait.stepHz) / motionRateHz
         motion.push(motionSample(t, gaitPhase, gait, gaussian))
@@ -267,8 +277,10 @@ interface GaitParams {
   asymmetry?: number
 }
 
-const GAIT_PARAMS: Record<'still' | 'walk' | 'run' | 'pocketWalk' | 'swingWalk', GaitParams> = {
+const GAIT_PARAMS: Record<'still' | 'desk' | 'walk' | 'run' | 'pocketWalk' | 'swingWalk', GaitParams> = {
   still: { stepHz: 0, bounce: 0, sway: 0, turn: 0, accelNoise: 0.05, rotationNoise: 0.5 },
+  // 机に置いたスマホ（#147）。実機（12/23 19:53）の揺れ 0.005〜0.02 m/s²・回転 0〜0.1 度/秒に合わせた値
+  desk: { stepHz: 0, bounce: 0, sway: 0, turn: 0, accelNoise: 0.01, rotationNoise: 0.05 },
   walk: { stepHz: 1.8, bounce: 2, sway: 0.7, turn: 15, accelNoise: 0.3, rotationNoise: 3 },
   run: { stepHz: 2.8, bounce: 7, sway: 2, turn: 50, accelNoise: 1, rotationNoise: 10 },
   // 実機のポケット・バッグの歩行（揺れの中央 4〜5 m/s²・回転 70〜90 度/秒）に合わせた値

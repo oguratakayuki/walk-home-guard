@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict'
 import type { AlertState } from '../../src/core/alertLevel.ts'
 import type { AnomalyResult } from '../../src/core/anomaly.ts'
-import { DetectionPipeline, type PipelineTick } from '../../src/core/pipeline.ts'
+import { DetectionPipeline, type PipelineOptions, type PipelineTick } from '../../src/core/pipeline.ts'
 import { detect } from '../../src/sensors/detect.ts'
 import { PlaybackSource } from '../../src/sensors/PlaybackSource.ts'
 import type { Recording } from '../../src/sensors/SensorSource.ts'
@@ -22,9 +22,12 @@ export interface RunResult {
   states: AlertState[]
 }
 
-/** 録音を待たずに流す。dismissAt を渡すと、その時刻の判定のあとに「解除」を押す */
-export async function runRecording(recording: Recording, dismissAt?: number): Promise<RunResult> {
-  const pipeline = new DetectionPipeline(recording.sampleRate)
+/**
+ * 録音を待たずに流す。dismissAt を渡すと、その時刻の判定のあとに「解除」を押す。
+ * options で判定の設定を変えられる（ある判定を止めたときと比べるため。#147）
+ */
+export async function runRecording(recording: Recording, dismissAt?: number, options?: PipelineOptions): Promise<RunResult> {
+  const pipeline = new DetectionPipeline(recording.sampleRate, options)
   const ticks: PipelineTick[] = []
   const states: AlertState[] = []
   await detect(new PlaybackSource('test', recording, { speed: Infinity }), pipeline, (tick) => {

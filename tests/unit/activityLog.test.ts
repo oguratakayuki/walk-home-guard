@@ -31,6 +31,8 @@ interface FakeOptions {
   gyroMean?: number
   /** 速さ（km/h）。既定は「分からない」 */
   speedKmh?: number
+  /** 机などに置いてあるか（#147） */
+  placed?: boolean
 }
 
 function tick(t: number, o: FakeOptions = {}): PipelineTick {
@@ -39,6 +41,7 @@ function tick(t: number, o: FakeOptions = {}): PipelineTick {
     t,
     motion: { t, stepHz: o.stepHz ?? 1.8, accelStd: o.accelStd ?? 0.5, gyroMean: o.gyroMean ?? 10 },
     activity: o.activity ?? 'walk',
+    placed: o.placed ?? false,
     transport: {
       t,
       mode: o.inVehicle ? 'vehicle' : 'foot',
@@ -126,6 +129,19 @@ describe('ActivityLog：出来事', () => {
       'E 09:00:05.0 音が戻った',
       'M 09:00:06.0 座っている',
     ])
+  })
+
+  it('置いてあるとみなした・手に取ったとみなしたを、変わったときに1行ずつ書く（#147）', () => {
+    const log = new ActivityLog(START)
+    log.push(tick(0))
+    log.push(tick(0.5, { placed: true }))
+    log.push(tick(1, { placed: true }))
+    log.push(tick(1.5))
+    const events = log
+      .toText()
+      .split('\n')
+      .filter((l) => l.startsWith('E '))
+    assert.deepEqual(events, ['E 09:00:00.5 置いてあるとみなした', 'E 09:00:01.5 手に取ったとみなした'])
   })
 })
 
