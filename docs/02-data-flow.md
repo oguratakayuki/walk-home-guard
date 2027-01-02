@@ -96,6 +96,7 @@ flowchart TD
 | `railNetwork` | `src/core/railNetwork.ts` | 路線と駅（#187）。線路の線の頂点をつなぎ、駅から駅までの線路の形と長さを求める。データは `public/data/rail-fukuoka.json`（国土数値情報の鉄道データを加工したもの） |
 | `subwayGuess` | `src/core/subwayGuess.ts` | 地下の区間が地下鉄に乗ったものかの推測（#187・ADR-011 の追記）。前後の地上の点の 500m 以内の駅の組で、線路の長さ ÷ 時間が時速 6〜60km に入るもの。推測した区間は、線路に沿った青い線で描く |
 | `tripModes` | `src/core/tripModes.ts` | 登録した移動を区間に分け、手段を推測する（#176・ADR-011 の追記）。地下鉄（気圧が戻るまで）・電車（線路から 30m 以内で時速 40km を超える時間が 1分以上）・徒歩（時速 8km 未満）・バスと自転車・乗り換え（鉄道と鉄道の間で駅の 300m 以内） |
+| `hazardReport`・`reportApi` | `src/core/hazardReport.ts`・`src/ui/report/` | 危ないと思った場所の投稿と共有（#200・[ADR-012](design/adr-012-hazard-report.md)）。位置は約100m の区画に、時刻は日付と時間帯に、端末の中で丸める。接続先は `VITE_REPORT_API` で選ぶ（今はモックだけで、外に送らない）。API の形は `docs/api/hazard-reports.openapi.json` |
 | `detect(source, pipeline, onTick, onHealth?)` | `src/sensors/detect.ts` | `SensorSource` のイベントを `kind` で振り分けてパイプラインに渡す。音のサンプリング周波数が違えば止める。音は `AudioAligner`（`audioAlign.ts`）で時刻にそろえ、途切れた分を 0 で埋める。ハートビートのたびに `HealthMonitor`（`health.ts`）で止まっていないかを確かめ、変わったら `onHealth` に知らせる |
 
 - 判定は、動きの窓（2秒）がたまった 2秒後から、0.5秒ごとに出ます。それより前の音の特徴量は捨てます。

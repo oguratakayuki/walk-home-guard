@@ -6,6 +6,7 @@
  * - 家・勤め先は、絵のファイルを使わない丸の印（circleMarker）で描く。Leaflet の既定の印は、画像のファイルを探すため
  * - 地図を長押しすると、その場所を onLongPress で知らせる（家・勤め先を置く）
  * - 地下・電波の弱い区間（#186）は、点を使わず、前後を点線でつなぐ
+ * - 危ないと思った場所の投稿（#200）は、区画の中心に橙の丸で描く。見本は「見本：」を付ける
  *
  * Leaflet は React の外で地図を作り変える（DOM を直接さわる）ので、useEffect の中で作り、消えるときに片付ける。
  * Rails でいえば、Stimulus の connect と disconnect にあたる。
@@ -16,6 +17,7 @@ import { leafletLayer } from 'protomaps-leaflet'
 import { useEffect, useRef, useState } from 'react'
 import type { LatLon } from '../../core/geo.ts'
 import type { Place } from '../../core/commuteRoute.ts'
+import { cellCenter, HAZARD_KIND_LABELS, type SharedReport } from '../../core/hazardReport.ts'
 import type { PathDrawing } from '../../core/underground.ts'
 import { MAP_ATTRIBUTION, MAP_CENTER, MAP_ZOOM, openMap } from './mapSource.ts'
 
@@ -26,11 +28,13 @@ interface Props {
   /** 長押しで置く途中の場所（「ここを家にする」を出すため） */
   pending?: LatLon | null
   onLongPress?: (at: LatLon) => void
+  /** 周りの投稿（#200）。なければ描かない */
+  reports?: readonly SharedReport[]
 }
 
 const toLatLng = (p: LatLon): L.LatLngTuple => [p.latitude, p.longitude]
 
-export function RouteMap({ drawing, places, pending, onLongPress }: Props) {
+export function RouteMap({ drawing, places, pending, onLongPress, reports }: Props) {
   // div の場所を覚える箱。Leaflet に「ここに地図を作る」と渡す
   const elementRef = useRef<HTMLDivElement | null>(null)
   const mapRef = useRef<L.Map | null>(null)
@@ -78,6 +82,10 @@ export function RouteMap({ drawing, places, pending, onLongPress }: Props) {
       L.circle(toLatLng(place), { radius: place.radiusM, color: '#1f3a5f', weight: 1, fillOpacity: 0.1 }).addTo(overlay)
       L.circleMarker(toLatLng(place), { radius: 6, color: '#1f3a5f', fillOpacity: 1 }).bindTooltip(place.name, { permanent: true }).addTo(overlay)
     }
+    for (const report of reports ?? []) {
+      const label = `${report.sample ? '見本：' : ''}${HAZARD_KIND_LABELS[report.kind]}（${report.date}）`
+      L.circleMarker(toLatLng(cellCenter(report.cell)), { radius: 7, color: '#d9822b', fillOpacity: 0.7 }).bindTooltip(label).addTo(overlay)
+    }
     if (pending) L.circleMarker(toLatLng(pending), { radius: 8, color: '#c0392b', fillOpacity: 0.6 }).addTo(overlay)
     const pieces = drawing?.solid.filter((piece) => piece.length >= 2) ?? []
     const gaps = drawing?.dashed ?? []
@@ -95,7 +103,7 @@ export function RouteMap({ drawing, places, pending, onLongPress }: Props) {
     } else if (places[0]) {
       map.setView(toLatLng(places[0]), 15)
     }
-  }, [drawing, places, pending])
+  }, [drawing, places, pending, reports])
 
   return (
     <div className="route-map-wrap">

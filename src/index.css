@@ -429,3 +429,26 @@ button:disabled {
 .timeline-place {
   font-weight: bold;
 }
+
+/* 危ないと思った場所の投稿（#200） */
+.report {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.report-open {
+  min-height: 56px;
+  font-weight: bold;
+  border-color: #ffb454;
+}
+
+.report-kinds {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.report-kinds button {
+  min-height: 56px;
+}

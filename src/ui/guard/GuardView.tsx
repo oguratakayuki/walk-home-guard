@@ -7,10 +7,12 @@
  * 3. 大きな「誤検知なので解除」ボタン（見守り中は、どのレベルでも出す。docs/01-features.md）
  * 4. 見守りの開始・停止
  * 5. 画面を消してよいか（アプリ版は消してよい。ブラウザは消すと止まる）
+ * 6. 「ここが危ないと思った」（#200。見守りの前でも中でも押せる）
  *
  * 文は guardStatus.ts で決める（単体テストで確かめる）。ここは並べるだけ。
  */
 import { useEffect } from 'react'
+import { ReportButton } from '../report/ReportButton.tsx'
 import { guardStatus } from './guardStatus.ts'
 import { useGuard } from './useGuard.ts'
 
@@ -45,6 +47,7 @@ export function GuardView({ onRunningChange }: { onRunningChange: (running: bool
         <button type="button" className="guard-start" onClick={start}>
           見守りを始める
         </button>
+        <ReportButton />
       </section>
     )
   }
@@ -70,6 +73,7 @@ export function GuardView({ onRunningChange }: { onRunningChange: (running: bool
         見守りを止める
       </button>
       {device && <p className="note">{screenText(device.keepAlive, wakeLock)}</p>}
+      <ReportButton />
     </section>
   )
 }

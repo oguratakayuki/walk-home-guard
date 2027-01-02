@@ -1,0 +1,105 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "危ないと思った場所の投稿と共有（walk-home-guard）",
+    "version": "0.1.0",
+    "description": "今はモックだけ（src/ui/report/mockReportApi.ts）。サーバの技術は未定。正確な位置と時刻は受け取らない。位置は約100m の区画の中心、時刻は日付と時間帯（ADR-012・#200）。アプリの型は src/core/hazardReport.ts。ずれは tests/unit/hazardReportSchema.test.ts が確かめる。"
+  },
+  "paths": {
+    "/reports": {
+      "post": {
+        "summary": "危ないと思った場所を投稿する",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PostReportRequest" } } }
+        },
+        "responses": {
+          "201": {
+            "description": "受け付けた",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PostReportResponse" } } }
+          },
+          "400": { "description": "形が違う（知らない種類・区画の中心でない位置など）" }
+        }
+      },
+      "get": {
+        "summary": "周りの投稿を取る",
+        "parameters": [
+          { "name": "lat", "in": "query", "required": true, "description": "中心の区画の緯度（区画の中心に丸めた値）", "schema": { "type": "number" } },
+          { "name": "lon", "in": "query", "required": true, "description": "中心の区画の経度（区画の中心に丸めた値）", "schema": { "type": "number" } },
+          { "name": "radiusM", "in": "query", "required": true, "description": "半径（m）", "schema": { "type": "number", "minimum": 1, "maximum": 5000 } }
+        ],
+        "responses": {
+          "200": {
+            "description": "周りの投稿",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/NearbyReportsResponse" } } }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "HazardKind": {
+        "description": "何があったか。選ぶだけ（自由に書く欄はない）",
+        "type": "string",
+        "enum": ["dark", "deserted", "followed", "approached", "other"]
+      },
+      "TimeBand": {
+        "description": "時間帯（src/core/placeInfo.ts の TIME_BANDS）",
+        "type": "string",
+        "enum": ["morning", "day", "evening", "night"]
+      },
+      "ReportCell": {
+        "description": "約100m の区画の中心（0.001度の格子。小数 4桁）",
+        "type": "object",
+        "required": ["lat", "lon"],
+        "additionalProperties": false,
+        "properties": {
+          "lat": { "type": "number" },
+          "lon": { "type": "number" }
+        }
+      },
+      "PostReportRequest": {
+        "type": "object",
+        "required": ["kind", "cell", "date", "band"],
+        "additionalProperties": false,
+        "properties": {
+          "kind": { "$ref": "#/components/schemas/HazardKind" },
+          "cell": { "$ref": "#/components/schemas/ReportCell" },
+          "date": { "type": "string", "format": "date", "description": "端末の時刻での日付" },
+          "band": { "$ref": "#/components/schemas/TimeBand" }
+        }
+      },
+      "PostReportResponse": {
+        "type": "object",
+        "required": ["id", "status"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string" },
+          "status": { "type": "string", "const": "accepted" }
+        }
+      },
+      "SharedReport": {
+        "type": "object",
+        "required": ["id", "kind", "cell", "date", "band", "sample"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string" },
+          "kind": { "$ref": "#/components/schemas/HazardKind" },
+          "cell": { "$ref": "#/components/schemas/ReportCell" },
+          "date": { "type": "string", "format": "date" },
+          "band": { "$ref": "#/components/schemas/TimeBand" },
+          "sample": { "type": "boolean", "description": "見本（固定の応答）なら true。画面に「見本」と出す" }
+        }
+      },
+      "NearbyReportsResponse": {
+        "type": "object",
+        "required": ["reports"],
+        "additionalProperties": false,
+        "properties": {
+          "reports": { "type": "array", "items": { "$ref": "#/components/schemas/SharedReport" } }
+        }
+      }
+    }
+  }
+}

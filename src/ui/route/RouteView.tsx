@@ -13,7 +13,9 @@
  */
 import { useEffect, useState } from 'react'
 import type { LatLon } from '../../core/geo.ts'
+import { useNearbyReports } from '../report/useNearbyReports.ts'
 import { LazyRouteMap as RouteMap } from './LazyRouteMap.tsx'
+import { MAP_CENTER } from './mapSource.ts'
 import { TripDetail } from './TripDetail.tsx'
 import { DIRECTION_TEXT, recordingText, tripSummary } from './routeText.ts'
 import { PLACE_KINDS, useRouteRegistration } from './useRouteRegistration.ts'
@@ -39,6 +41,9 @@ export function RouteView({ onRecordingChange }: { onRecordingChange: (recording
   // 地図で場所を置くか・長押しで置いた途中の場所
   const [placing, setPlacing] = useState(false)
   const [pending, setPending] = useState<LatLon | null>(null)
+  // 周りの投稿（#200）：地図を開いている間だけ、家（なければ地図の中心）の周りを取る
+  const around = r.places[0] ?? { latitude: MAP_CENTER[0], longitude: MAP_CENTER[1] }
+  const nearby = useNearbyReports(placing ? around : null)
 
   if (opened && !recording) {
     return (
@@ -123,7 +128,11 @@ export function RouteView({ onRecordingChange }: { onRecordingChange: (recording
       {placing && !recording && (
         <>
           <p className="note">地図を長押しすると、その場所に印が付きます。</p>
-          <RouteMap places={r.places} pending={pending} onLongPress={setPending} />
+          <RouteMap places={r.places} pending={pending} onLongPress={setPending} reports={nearby.reports} />
+          <p className="note">
+            橙の丸は、危ないと思った場所の投稿です。「見本」と出るものは、本当の投稿ではありません（見本の API の固定の応答）。
+          </p>
+          {nearby.error && <p className="guard-notice">⚠ 周りの投稿を取れませんでした：{nearby.error}</p>}
           {pending && (
             <div className="controls">
               {PLACE_KINDS.map(({ id, name }) => (
