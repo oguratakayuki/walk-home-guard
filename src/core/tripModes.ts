@@ -74,6 +74,8 @@ export interface RailIndex {
   origin: LatLon
   cells: Map<string, [Pt, Pt][]>
   stations: Pt[]
+  /** stations と同じ順の、駅の緯度経度（乗り換えの印を、駅の所に描くため。#198） */
+  stationsAt: LatLon[]
 }
 
 const CELL_M = 200
@@ -103,7 +105,12 @@ export function buildRailIndex(data: RailData): RailIndex {
       }
     }
   }
-  return { origin, cells, stations: data.stations.map((s) => toLocal(origin, s)) }
+  return {
+    origin,
+    cells,
+    stations: data.stations.map((s) => toLocal(origin, s)),
+    stationsAt: data.stations.map((s) => ({ latitude: s.latitude, longitude: s.longitude })),
+  }
 }
 
 /** いちばん近い地上の線路までの距離（m）。まわりの格子（約 200m）になければ Infinity */
@@ -124,6 +131,30 @@ export function railDistanceM(index: RailIndex, p: LatLon): number {
 export function nearStation(index: RailIndex, p: LatLon, radiusM: number): boolean {
   const q = toLocal(index.origin, p)
   return index.stations.some((s) => Math.hypot(s.x - q.x, s.y - q.y) <= radiusM)
+}
+
+/**
+ * 乗り換えの印を描く所（#198）：点の平均の位置から radiusM 以内で、いちばん近い駅。なければ点の平均の位置。
+ * 点がなければ null。大きな駅の中では点が飛ぶので、1点ずつではなく平均を使う
+ */
+export function stationMark(index: RailIndex, points: readonly LatLon[], radiusM: number): LatLon | null {
+  if (points.length === 0) return null
+  // 平均（reduce で足し、数で割る。Ruby の sum / size）
+  const center = {
+    latitude: points.reduce((n, p) => n + p.latitude, 0) / points.length,
+    longitude: points.reduce((n, p) => n + p.longitude, 0) / points.length,
+  }
+  const q = toLocal(index.origin, center)
+  let best: LatLon = center
+  let bestM = radiusM
+  for (let i = 0; i < index.stations.length; i++) {
+    const d = Math.hypot(index.stations[i].x - q.x, index.stations[i].y - q.y)
+    if (d <= bestM) {
+      bestM = d
+      best = index.stationsAt[i]
+    }
+  }
+  return best
 }
 
 // ── 推測 ─────────────────────────────────────────────

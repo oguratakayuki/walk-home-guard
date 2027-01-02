@@ -16,8 +16,8 @@ import { distanceM, type LatLon } from './geo.ts'
 import { simplify, toLocal } from './routeDeviation.ts'
 import type { RailNetwork } from './railNetwork.ts'
 import { guessSubway } from './subwayGuess.ts'
-import { inferModes, type RailIndex } from './tripModes.ts'
-import { drawingDistanceM, findWeakSpans, type PathDrawing, type PathJoin, splitPath, splitPieces, toDrawing, type WeakSpan } from './underground.ts'
+import { inferModes, MODE_DEFAULTS, type RailIndex, stationMark } from './tripModes.ts'
+import { drawingDistanceM, findWeakSpans, type PathDrawing, type PathJoin, type SkipSpan, splitPath, splitPieces, toDrawing, type WeakSpan } from './underground.ts'
 
 export type Direction = 'outbound' | 'return'
 
@@ -72,6 +72,8 @@ export interface RouteSegment {
   /** inferred：推測した ／ user：本人が直した（推測し直しても上書きしない、#176） */
   modeBy: 'inferred' | 'user'
   distanceM: number
+  /** 乗り換えの区間で、地図に印を描く所（駅か、点の平均。#198）。点を消したあとも描けるよう、区間に持たせる */
+  markAt?: LatLon
 }
 
 export type TripState = 'recording' | 'unconfirmed' | 'confirmed'
@@ -237,8 +239,8 @@ export function confirmTrip(trip: RegisteredTrip): RegisteredTrip {
   // 地下・電波の弱い区間の点は線に使わない（#186）
   // 実線の切れ端ごとに間引き、つなぐ。切れ端の境目（点線の所）は、間引きで消えないよう切れ端の端に置く
   // 地下鉄と推測した所（#187）は、線路に沿った線も残す（確かめる前に withSubwayGuesses で足しておく）
-  const spans = trip.weakSpans ?? tripWeakSpans(trip)
-  const { solid, joins } = splitPieces(trip.fixes, spans)
+  // 乗り換えの区間の点も、線に使わない（#198。印は区間の markAt に残る）
+  const { solid, joins } = splitPieces(trip.fixes, drawSpans(trip))
   const line: LatLon[] = []
   const dashedAfter: number[] = []
   const railAfter: { after: number; path: LatLon[] }[] = []
@@ -281,7 +283,8 @@ export function tripPath(trip: RegisteredTrip): LatLon[] {
  * 確かめる前は点から求める（#186 より前に登録した移動も、開けば直って見える）。確かめたあとは、残した線と点線の印から作る
  */
 export function tripDrawing(trip: RegisteredTrip): PathDrawing {
-  if (trip.state !== 'confirmed') return splitPath(trip.fixes, trip.weakSpans ?? tripWeakSpans(trip))
+  const marks = transferMarks(trip.segments)
+  if (trip.state !== 'confirmed') return { ...splitPath(trip.fixes, drawSpans(trip)), marks }
   const dashedAfter = new Set(trip.dashedAfter ?? [])
   // after → 線路の形（Ruby の to_h { |r| [r.after, r.path] }）
   const railAfter = new Map((trip.railAfter ?? []).map((r) => [r.after, r.path]))
@@ -295,7 +298,22 @@ export function tripDrawing(trip: RegisteredTrip): PathDrawing {
       solid.push([])
     }
   })
-  return toDrawing({ solid, joins })
+  return { ...toDrawing({ solid, joins }), marks }
+}
+
+/** 乗り換えの区間の時間（#198）。この間の点は線に使わず、前後を点線でつなぐ（大きな駅の中で、線がからまるため） */
+export function transferSpans(segments: readonly RouteSegment[]): SkipSpan[] {
+  return segments.filter((s) => s.mode === 'transfer').map((s) => ({ startMs: s.startMs, endMs: s.endMs }))
+}
+
+/** 線に使わない時間：地下・電波の弱い区間と、乗り換えの区間 */
+function drawSpans(trip: RegisteredTrip): SkipSpan[] {
+  return [...(trip.weakSpans ?? tripWeakSpans(trip)), ...transferSpans(trip.segments)]
+}
+
+/** 乗り換えの印（区間に持たせた所） */
+function transferMarks(segments: readonly RouteSegment[]): LatLon[] {
+  return segments.flatMap((s) => (s.mode === 'transfer' && s.markAt ? [s.markAt] : []))
 }
 
 /**
@@ -378,15 +396,32 @@ export function inferSegments(trip: RegisteredTrip, rail: RailIndex): Registered
   const spans = trip.weakSpans ?? tripWeakSpans(trip)
   const pieces = inferModes(trip.fixes, spans, trip.pressure ?? [], rail)
   if (pieces.length === 0) return splitAtSpans(trip)
-  const legs = tripLegs(trip.fixes, spans, pieces)
-  const segments = pieces.map((p): RouteSegment => ({
-    startMs: p.startMs,
-    endMs: p.endMs,
-    mode: p.mode,
-    modeBy: 'inferred',
-    distanceM: legs.reduce((m, leg) => m + leg.m * overlap(leg, p), 0),
-  }))
+  // 乗り換えの区間の点は線に使わないので、長さも線と同じく、前後をまっすぐ結んで測る（#198）
+  const transfers = pieces.filter((p) => p.mode === 'transfer').map((p) => ({ startMs: p.startMs, endMs: p.endMs }))
+  const legs = tripLegs(trip.fixes, [...spans, ...transfers], pieces)
+  const segments = pieces.map((p): RouteSegment => {
+    const segment: RouteSegment = {
+      startMs: p.startMs,
+      endMs: p.endMs,
+      mode: p.mode,
+      modeBy: 'inferred',
+      distanceM: legs.reduce((m, leg) => m + leg.m * overlap(leg, p), 0),
+    }
+    if (p.mode !== 'transfer') return segment
+    const markAt = stationMark(rail, transferPoints(trip.fixes, p), MODE_DEFAULTS.transferRadiusM)
+    return markAt ? { ...segment, markAt } : segment
+  })
   return { ...trip, weakSpans: spans, segments }
+}
+
+/** 乗り換えの印を決める点：区間の中の点。なければ（地下から出てすぐ乗り換えたなど）、区間の前後の点 */
+function transferPoints(fixes: readonly RouteFix[], p: { startMs: number; endMs: number }): LatLon[] {
+  const inside = fixes.filter((f) => f.tMs >= p.startMs && f.tMs <= p.endMs)
+  if (inside.length > 0) return inside
+  const before = fixes.findLast((f) => f.tMs <= p.startMs)
+  const after = fixes.find((f) => f.tMs >= p.endMs)
+  // flatMap で、ないもの（undefined）を外す（Ruby の compact）
+  return [before, after].flatMap((f) => (f ? [f] : []))
 }
 
 /** 地図の線の、1本ずつの線分（時刻の範囲と長さ）。地下の区間をまたぐ所は、点線か線路の長さ */
@@ -396,13 +431,15 @@ interface Leg {
   m: number
 }
 
-function tripLegs(fixes: readonly RouteFix[], spans: readonly WeakSpan[], pieces: readonly { startMs: number; endMs: number; mode: string }[]): Leg[] {
+function tripLegs(fixes: readonly RouteFix[], spans: readonly SkipSpan[], pieces: readonly { startMs: number; endMs: number; mode: string }[]): Leg[] {
   const outside = fixes.filter((f) => !spans.some((s) => f.tMs > s.startMs && f.tMs < s.endMs))
   const legs: Leg[] = []
   for (let i = 1; i < outside.length; i++) {
     const a = outside[i - 1]
     const b = outside[i]
-    const span = spans.find((s) => a.tMs <= s.startMs && b.tMs >= s.endMs)
+    // またいだ区間（地下と乗り換えが重なることもある）。地下鉄の推測があれば、それを使う
+    const crossed = spans.filter((s) => a.tMs <= s.startMs && b.tMs >= s.endMs)
+    const span = crossed.find((s) => s.subway) ?? crossed[0]
     if (span?.subway) {
       // 線路の長さは、地下鉄の区間だけに入れる（降りたあとの駅の中の時間に割り振らない）
       const subway = pieces.find((p) => p.mode === 'subway' && p.startMs <= span.startMs && p.endMs > span.startMs)

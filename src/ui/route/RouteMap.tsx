@@ -6,6 +6,7 @@
  * - 家・勤め先は、絵のファイルを使わない丸の印（circleMarker）で描く。Leaflet の既定の印は、画像のファイルを探すため
  * - 地図を長押しすると、その場所を onLongPress で知らせる（家・勤め先を置く）
  * - 地下・電波の弱い区間（#186）は、点を使わず、前後を点線でつなぐ
+ * - 乗り換えの区間（#198）は、点を使わず、駅の所に白抜きの印を 1つ描く
  * - 危ないと思った場所の投稿（#200）は、区画の中心に橙の丸で描く。見本は「見本：」を付ける
  *
  * Leaflet は React の外で地図を作り変える（DOM を直接さわる）ので、useEffect の中で作り、消えるときに片付ける。
@@ -99,6 +100,10 @@ export function RouteMap({ drawing, places, pending, onLongPress, reports }: Pro
         ...rails.map((rail) => L.polyline(rail.map(toLatLng), { color: '#1f6fb2', weight: 4 })),
       ]
       lines.forEach((line) => line.addTo(overlay))
+      // 乗り換えた駅の印（線の上に重ねる）
+      for (const mark of drawing?.marks ?? []) {
+        L.circleMarker(toLatLng(mark), { radius: 7, color: '#1f6fb2', weight: 3, fillColor: '#ffffff', fillOpacity: 1 }).bindTooltip('🔁 乗り換え').addTo(overlay)
+      }
       map.fitBounds(L.featureGroup(lines).getBounds(), { padding: [24, 24] })
     } else if (places[0]) {
       map.setView(toLatLng(places[0]), 15)

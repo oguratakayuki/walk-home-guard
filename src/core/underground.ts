@@ -206,13 +206,18 @@ export interface PathDrawing {
   dashed: [LatLon, LatLon][]
   /** 地下鉄と推測した区間の、線路に沿った線（#187）。前の点 → 線路 → 後の点 */
   rail?: LatLon[][]
+  /** 乗り換えた駅の印（#198）。乗り換えの区間の点は線に使わず、ここに印を 1つ描く */
+  marks?: LatLon[]
 }
 
 /** 実線の切れ端どうしのつなぎ方。i 番目は、切れ端 i と i + 1 の間（確かめたあとに線を作り直すため） */
 export type PathJoin = { kind: 'dashed' } | { kind: 'rail'; path: LatLon[] }
 
+/** 線に使わない時間（地下・電波の弱い区間と、乗り換えの区間。#198）。subway があれば、線路に沿ってつなぐ */
+export type SkipSpan = Pick<WeakSpan, 'startMs' | 'endMs' | 'subway'>
+
 /** 区間の中（始まりと終わりの点は含めない）にあるか */
-function insideSpan(t: number, spans: readonly WeakSpan[]): WeakSpan | undefined {
+function insideSpan(t: number, spans: readonly SkipSpan[]): SkipSpan | undefined {
   return spans.find((s) => t > s.startMs && t < s.endMs)
 }
 
@@ -220,14 +225,14 @@ function insideSpan(t: number, spans: readonly WeakSpan[]): WeakSpan | undefined
  * 点を、区間の外の実線と、区間をまたぐ点線に分ける。
  * 区間の外でも、前に残した点からありえない速さの点は捨てる（1点だけ飛んだ、など）。
  */
-export function splitPath(points: readonly TimedPoint[], spans: readonly WeakSpan[], options: UndergroundOptions = {}): PathDrawing {
+export function splitPath(points: readonly TimedPoint[], spans: readonly SkipSpan[], options: UndergroundOptions = {}): PathDrawing {
   return toDrawing(splitPieces(points, spans, options))
 }
 
 /** 実線の切れ端と、そのつなぎ方（joins[i] は、切れ端 i と i + 1 の間） */
 export function splitPieces(
   points: readonly TimedPoint[],
-  spans: readonly WeakSpan[],
+  spans: readonly SkipSpan[],
   options: UndergroundOptions = {},
 ): { solid: LatLon[][]; joins: PathJoin[] } {
   const o = { ...UNDERGROUND_DEFAULTS, ...options }

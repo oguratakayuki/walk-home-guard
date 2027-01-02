@@ -13,8 +13,10 @@ import assert from 'node:assert/strict'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
-import { buildRailIndex, inferModes, type ModePiece, nearStation, railDistanceM, undergroundExitMs } from '../../src/core/tripModes.ts'
-import type { PressureAt, TimedPoint, WeakSpan } from '../../src/core/underground.ts'
+import { confirmTrip, inferSegments, type RegisteredTrip, tripDrawing } from '../../src/core/commuteRoute.ts'
+import { distanceM } from '../../src/core/geo.ts'
+import { buildRailIndex, inferModes, type ModePiece, nearStation, railDistanceM, stationMark, undergroundExitMs } from '../../src/core/tripModes.ts'
+import { drawingDistanceM, type PressureAt, type TimedPoint, type WeakSpan } from '../../src/core/underground.ts'
 import { LAT_PER_M, LON_PER_M, ORIGIN, RAIL } from './railFixture.ts'
 
 const index = buildRailIndex(RAIL)
@@ -163,6 +165,80 @@ describe('inferModes：地下鉄と乗り換え（#176 の決まり 1・5）', (
     assert.deepEqual(modes(pieces), ['subway', 'transfer', 'train'])
     // 乗り換えは、気圧が戻った時刻（1095秒）から、電車が動き出すまで
     assert.equal(shape(pieces)[1][0], 1095)
+  })
+
+  describe('乗り換えの区間を地図に描く（#198）', () => {
+    /**
+     * 何を：乗り換えの区間の点を地図の線に使わず、駅の所に印を 1つ描くこと。
+     * 何のために：大きな駅の中では点が飛び、線がからまる（PM の案、2027-01-01）。
+     * 何を担保するか：線に乗り換えの間の点が入らない・印が駅にある・区間の長さの合計が線の長さと同じ・確かめたあとも印が残る。
+     * 場面は上の「地下鉄・乗り換え・電車」と同じ（地上の駅のまわりを 5分歩き、地上線に乗る）
+     */
+    const walkAround = route(0, 100, [
+      { sec: 150, toN: 150, toE: 100 },
+      { sec: 150, toN: 0, toE: -100 },
+    ])
+    const train = route(0, -100, [{ sec: 200, toN: 4000, toE: -100 }])
+    const shift = (fs: TimedPoint[], sec: number) => fs.map((f) => ({ ...f, tMs: f.tMs + sec * 1000 }))
+    const fixes = [p(-2000, 2000, 0), p(-2000, 2000, 40), ...shift(walkAround, 1200), ...shift(train.slice(1), 1500)].map((f) => ({ ...f, accuracyM: 5 }))
+    const trip: RegisteredTrip = {
+      id: 't',
+      direction: 'outbound',
+      startedAtMs: 0,
+      endedAtMs: 1700_000,
+      state: 'unconfirmed',
+      fixes,
+      pressure: pressure(1700, [40, 1100]),
+      line: [],
+      weakSpans: [subwaySpan(40, 1200)],
+      segments: [{ startMs: 0, endMs: 1700_000, mode: 'unknown', modeBy: 'inferred', distanceM: 0 }],
+    }
+    const inferred = inferSegments(trip, index)
+    const transfer = inferred.segments.find((s) => s.mode === 'transfer')!
+
+    it('乗り換えの間の点は、線に使わない。前後は点線でつなぐ', () => {
+      const drawn = tripDrawing(inferred)
+      const inside = fixes.filter((f) => f.tMs > transfer.startMs && f.tMs < transfer.endMs)
+      assert.ok(inside.length > 100, `乗り換えの間の点 ${inside.length}`)
+      const solid = drawn.solid.flat()
+      // some は、1つでも当てはまるか（Ruby の any?）
+      const drawnInside = inside.filter((f) => solid.some((q) => q.latitude === f.latitude && q.longitude === f.longitude))
+      assert.deepEqual(drawnInside, [])
+      assert.equal(drawn.dashed.length + (drawn.rail?.length ?? 0), 1, '地下と乗り換えをまとめて、1本でつなぐ')
+    })
+
+    it('印は、乗り換えた駅の所に 1つ', () => {
+      const marks = tripDrawing(inferred).marks ?? []
+      assert.equal(marks.length, 1)
+      // 歩いた点の平均（駅の北東）に、いちばん近い駅（A。地上の駅より近い）
+      const nearest = RAIL.stations.map((st) => distanceM(marks[0], st)).sort((a, b) => a - b)[0]
+      assert.ok(nearest < 1, `駅から ${nearest}m`)
+    })
+
+    it('区間の長さの合計は、地図の線の長さと同じ（乗り換えの間の歩きを数えない）', () => {
+      const total = inferred.segments.reduce((m, s) => m + s.distanceM, 0)
+      assert.ok(Math.abs(total - drawingDistanceM(tripDrawing(inferred))) < 1)
+      assert.ok(transfer.distanceM < 250, `乗り換え ${transfer.distanceM}m（前後をまっすぐ結んだ長さ）`)
+    })
+
+    it('確かめたあとも、線に乗り換えの間の点はなく、印は残る', () => {
+      const confirmed = confirmTrip(inferred)
+      const drawn = tripDrawing(confirmed)
+      assert.equal(drawn.marks?.length, 1)
+      // 乗り換えの間に歩いた所（駅の東、北 100〜160m）は、線に残らない
+      const nearStationPoints = drawn.solid
+        .flat()
+        .filter((q) => q.latitude > ORIGIN.latitude + 100 * LAT_PER_M && q.latitude < ORIGIN.latitude + 160 * LAT_PER_M && q.longitude > ORIGIN.longitude + 50 * LON_PER_M)
+      assert.equal(nearStationPoints.length, 0)
+    })
+  })
+
+  it('stationMark：点の平均から 300m 以内のいちばん近い駅。なければ平均の位置。点がなければ null', () => {
+    const near = stationMark(index, [p(20, -80, 0), p(-20, -120, 0)], 300)
+    assert.ok(near && distanceM(near, { latitude: ORIGIN.latitude, longitude: ORIGIN.longitude - 100 * LON_PER_M }) < 1, '地上の駅')
+    const far = stationMark(index, [p(1500, 3000, 0), p(1500, 3100, 0)], 300)
+    assert.ok(far && distanceM(far, p(1500, 3050, 0)) < 1, '駅から遠ければ、平均の位置')
+    assert.equal(stationMark(index, [], 300), null)
   })
 
   it('地下鉄と電車の間でも、駅から遠くを歩いたら乗り換えにしない（駅を出て用を足した）', () => {
