@@ -44,8 +44,8 @@ interface Line {
 }
 
 /** まとめの行の、動きの並び順と1文字の名前 */
-const ACTIVITY_ORDER: Activity[] = ['walk', 'run', 'still', 'vehicle', 'struggle']
-const ACTIVITY_SHORT: Record<Activity, string> = { walk: '歩', run: '走', still: '止', vehicle: '乗', struggle: '揉' }
+const ACTIVITY_ORDER: Activity[] = ['walk', 'run', 'still', 'smallShake', 'largeShake']
+const ACTIVITY_SHORT: Record<Activity, string> = { walk: '歩', run: '走', still: '止', smallShake: '小', largeShake: '大' }
 
 export class ActivityLog {
   private readonly startedAtMs: number
@@ -113,7 +113,7 @@ export class ActivityLog {
   toText(): string {
     const header = [
       `# walk-home-guard 判定ログ（#80）計測開始 ${formatDate(this.startedAtMs)}${this.pruned ? `（${this.maxSec / 3600}時間より古い行は捨てた）` : ''}`,
-      '# S=10秒のまとめ：時刻 歩,走,止,乗,揉の回数 リズム中央/最大(歩/秒) 揺れ中央/最大(m/s²) 回転中央/最大(度/秒) 速さ中央/最大(km/h、-=なし)',
+      '# S=10秒のまとめ：時刻 歩,走,止,小,大の回数（止＝揺れない・小＝小さな揺れ・大＝大きな揺れ） リズム中央/最大(歩/秒) 揺れ中央/最大(m/s²) 回転中央/最大(度/秒) 速さ中央/最大(km/h、-=なし)',
       '# D=乗り物とみなす直前：時刻 動き リズム 揺れ 回転 速さ ／ E=出来事 ／ M=今していること（押したもの）',
     ]
     const pending = this.bucket.length > 0 ? [this.summaryLine(this.bucket)] : []

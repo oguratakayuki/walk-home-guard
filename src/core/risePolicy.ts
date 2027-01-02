@@ -5,7 +5,7 @@
  * （速さ・動き、のちに普段の行動・ユーザーの修正）は見ないので、移動手段の中身を差し替えても、ここは変わらない。
  *
  * 上げてよいのは、次のどちらか：
- * - 今、もみ合いらしい動き（つかまれて振りほどく）。移動手段によらず、すぐに上げてよい
+ * - 今、大きな揺れ（つかまれて振りほどいた、かもしれない）。移動手段によらず、すぐに上げてよい
  * - 直近 2分以内に歩いた・走った・もみ合った、かつ、移動手段が乗り物でなく、今が乗り物で動いているようでもない
  *   - 2分の猶予は、信号で立ち止まったところをつかまれる場面を見逃さないため
  *   - 今の様子も見るのは、乗った直後、「乗り物」と決まるまでの 10秒に、走行音で上がらないようにするため
@@ -33,8 +33,8 @@ export class RisePolicy {
 
   /** 0.5秒ごとの動きと移動手段を渡し、レベルを上げてよいかを返す */
   push(t: number, activity: Activity, transport: TransportState): boolean {
-    if (activity === 'walk' || activity === 'run' || activity === 'struggle') this.lastOnFootT = t
-    if (activity === 'struggle') return true
+    if (activity === 'walk' || activity === 'run' || activity === 'largeShake') this.lastOnFootT = t
+    if (activity === 'largeShake') return true
     const onFootRecently = t - this.lastOnFootT <= this.onFootGraceSec
     return onFootRecently && transport.mode !== 'vehicle' && !transport.movingByVehicle
   }

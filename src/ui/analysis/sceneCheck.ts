@@ -5,7 +5,7 @@
  *
  * | 場面 | 見るもの |
  * |---|---|
- * | もみ合い（scuffle_） | 「もみ合いらしい」の秒数・最高の警戒レベル・Lv.1 / Lv.2 になるまでの秒数。Lv.1 に届かなければ見逃し |
+ * | もみ合い（scuffle_） | 「大きな揺れ」の秒数・最高の警戒レベル・Lv.1 / Lv.2 になるまでの秒数。Lv.1 に届かなければ見逃し |
  * | 後ろからの接近（approach_） | 接近センサーが「検知」になるまでの秒数。警戒レベルも同じく出す |
  *
  * React にもブラウザにも依存しない純粋な関数（tests/unit/sceneCheck.test.ts）。
@@ -25,10 +25,10 @@ export interface SceneCheck {
   placement: Placement
   /** 区間の中の判定の数 */
   ticks: number
-  /** 「もみ合いらしい」と判定された秒数（#120 で見直したあと） */
-  struggleSec: number
-  /** 見直す前に「もみ合いらしい」だった秒数。見直しで消えた分が分かる */
-  rawStruggleSec: number
+  /** 「大きな揺れ」と判定された秒数（#120 で見直したあと） */
+  largeShakeSec: number
+  /** 見直す前に「大きな揺れ」だった秒数。見直しで消えた分が分かる */
+  rawLargeShakeSec: number
   /** 区間の中の最高の警戒レベル。判定がない・覚えている途中だけなら null */
   maxLevel: AlertLevel | null
   /** 区間が始まってから Lv.1 以上・Lv.2 になるまでの秒数。ならなければ null */
@@ -57,8 +57,8 @@ export function sceneChecks(ticks: readonly PipelineTick[], labels: readonly Lab
       scene: parsed.scene,
       placement: parsed.placement,
       ticks: inside.length,
-      struggleSec: inside.filter((tick) => tick.activity === 'struggle').length * TICK_SEC,
-      rawStruggleSec: inside.filter((tick) => tick.rawActivity === 'struggle').length * TICK_SEC,
+      largeShakeSec: inside.filter((tick) => tick.activity === 'largeShake').length * TICK_SEC,
+      rawLargeShakeSec: inside.filter((tick) => tick.rawActivity === 'largeShake').length * TICK_SEC,
       maxLevel,
       lv1DelaySec: sinceStart(firstAt(1)),
       lv2DelaySec: sinceStart(firstAt(2)),

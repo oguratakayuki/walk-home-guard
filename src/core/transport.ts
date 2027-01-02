@@ -9,7 +9,7 @@
  * | 速さ | 乗り物に入る | 乗り物から出る（歩きに戻る） |
  * |------|------|------|
  * | 分かる（直近 10秒以内に届いた） | 時速 20km 以上が 10秒続き、今の 0.5秒が歩く・走るでない | 止まった（時速 2km 未満が 5秒以上）あとに、歩く速さ（時速 2km 以上 9km 未満）が 20秒続く。または、遅い（9km 未満）まま 2分 |
- * | 分からない（許可がない・地下・電車の中） | 直近 10秒の 6割以上が「乗り物らしい」 | 5秒続けて歩く・走る。ただし、速さで乗り物に入ったあとに途切れたなら、10分は出ない |
+ * | 分からない（許可がない・地下・電車の中） | 直近 10秒の 6割以上が「小さな揺れ」 | 5秒続けて歩く・走る。ただし、速さで乗り物に入ったあとに途切れたなら、10分は出ない |
  *
  * 速さが分からず、動きの窓（最初の 10秒）もまだ埋まっていない間は「分からない」（unknown）とする。
  *
@@ -37,8 +37,8 @@
  * （乗り物の中ではレベルを上げないので、出られないほうが危ない）。
  *
  * 今、乗り物で動いているようか（movingByVehicle）も返す。速さが分かれば「時速 20km 以上か」、分からなければ
- * 「乗り物らしいが 1秒続いたか」。乗った直後、「乗り物」と決まるまでの 10秒に使う（risePolicy.ts）。
- * 1秒続くのを待つのは、止まっていた人が歩き出した瞬間に、0.5秒だけ「乗り物らしい」になるため（#73）。
+ * 「小さな揺れが 1秒続いたか」。乗った直後、「乗り物」と決まるまでの 10秒に使う（risePolicy.ts）。
+ * 1秒続くのを待つのは、止まっていた人が歩き出した瞬間に、0.5秒だけ「小さな揺れ」になるため（#73）。
  * 動きの窓（2秒）に、止まっている間と歩き始めが混ざり、リズムが取れずに揺れだけが残る。
  * 乗った直後に上がらないのが 0.5秒遅れるだけなので、乗り物の側で困ることは小さい。
  *
@@ -53,7 +53,7 @@ export type TransportMode = 'foot' | 'vehicle' | 'unknown'
 export interface TransportOptions {
   /** 「乗り物の中」とみなすのに見る時間（秒）。既定 10 */
   vehicleWindowSec?: number
-  /** その時間のうち、「乗り物らしい」が占める割合がこれ以上なら、乗り物の中とみなす。既定 0.6 */
+  /** その時間のうち、「小さな揺れ」が占める割合がこれ以上なら、乗り物の中とみなす。既定 0.6 */
   vehicleFraction?: number
   /** 乗り物の中から出たとみなすのに、続けて歩く・走る時間（秒）。速さが分からないとき。既定 5 */
   exitWalkSec?: number
@@ -81,7 +81,7 @@ export interface TransportOptions {
    * 精度の分からない 0 は、今までどおり 0 として使う
    */
   unreliableZeroAccuracyM?: number
-  /** 速さが分からないとき、「乗り物らしい」がこれだけ続いたら、乗り物で動いているとみなす（秒）。既定 1（#73） */
+  /** 速さが分からないとき、「小さな揺れ」がこれだけ続いたら、乗り物で動いているとみなす（秒）。既定 1（#73） */
   movingMotionSec?: number
 }
 
@@ -91,7 +91,7 @@ export interface TransportState {
   mode: TransportMode
   /** 何で決めたか。速さが分かれば 'speed'、分からなければ 'motion' */
   by: 'speed' | 'motion'
-  /** 今、乗り物で動いているようか（速さが分かれば時速 20km 以上、分からなければ乗り物らしいが 1秒続いた） */
+  /** 今、乗り物で動いているようか（速さが分かれば時速 20km 以上、分からなければ小さな揺れが 1秒続いた） */
   movingByVehicle: boolean
   /** 直近 speedStaleSec 秒以内に届いた速さ（m/s）。分からなければ null */
   speedMps: number | null
@@ -133,7 +133,7 @@ export class TransportTracker {
   private readonly holdWithoutSpeedSec: number
   private readonly unreliableZeroAccuracyM: number
   private readonly movingMotionSec: number
-  /** 続けて「乗り物らしい」の時間の始まり（そうでなければ null） */
+  /** 続けて「小さな揺れ」の時間の始まり（そうでなければ null） */
   private vehicleLikeSince: number | null = null
   /** 乗り物の中とみなしているか */
   private inVehicle = false
@@ -143,7 +143,7 @@ export class TransportTracker {
   private speedLostAt: number | null = null
   /** 続けて歩く・走っている時間の始まり（歩いていなければ null） */
   private walkingSince: number | null = null
-  /** 直近 vehicleWindowSec 秒の動き（乗り物らしいかを見る） */
+  /** 直近 vehicleWindowSec 秒の動き（小さな揺れかを見る） */
   private readonly recent: TimeWindow<Activity>
   /** 最後に届いた、値のある速さ（null の速さは数えない） */
   private lastSpeed: { t: number; mps: number } | null = null
@@ -205,7 +205,7 @@ export class TransportTracker {
     else this.walkingSince = null
     // 歩き始めの 1件目の時刻から数えるので、続けて歩いた時間は「今 − 始まり ＋ 0.5秒」
     const walkedSec = this.walkingSince === null ? 0 : t - this.walkingSince + 0.5
-    if (activity === 'vehicle') this.vehicleLikeSince ??= t
+    if (activity === 'smallShake') this.vehicleLikeSince ??= t
     else this.vehicleLikeSince = null
     // 歩くのと同じく、1件目の時刻から数えるので「今 − 始まり ＋ 0.5秒」
     const vehicleLikeSec = this.vehicleLikeSince === null ? 0 : t - this.vehicleLikeSince + 0.5
@@ -256,10 +256,10 @@ export class TransportTracker {
     if (walkedAway || lastT - this.slowSince >= this.exitSlowSec) this.inVehicle = false
   }
 
-  /** 速さが分からないとき：直近の大半が「乗り物らしい」で入り、続けて歩くと出る（#56 のまま） */
+  /** 速さが分からないとき：直近の大半が「小さな揺れ」で入り、続けて歩くと出る（#56 のまま） */
   private updateByMotion(walkedSec: number): void {
     // 窓が埋まるまで（最初の 10秒）は、乗り物とみなさない。数件だけで決めると、ぶれやすい
-    if (!this.inVehicle && this.motionReady() && this.recent.fraction((a) => a === 'vehicle') >= this.vehicleFraction) {
+    if (!this.inVehicle && this.motionReady() && this.recent.fraction((a) => a === 'smallShake') >= this.vehicleFraction) {
       this.inVehicle = true
       this.enteredBySpeed = false
     }

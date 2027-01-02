@@ -2,15 +2,15 @@
  * 移動手段（src/core/transport.ts）のテスト。ADR-006 の ②。
  *
  * [このファイルが担保すること]（Issue #56・#82・#93・#90）
- * - 速さが分からないとき：直近 10秒の 6割以上が乗り物らしいと「乗り物」。5秒続けて歩くまで、乗り物のまま
+ * - 速さが分からないとき：直近 10秒の 6割以上が小さな揺れだと「乗り物」。5秒続けて歩くまで、乗り物のまま
  * - 速さが分かるとき（#82）は速さで入り、止まった（時速 2km 未満が 5秒）あとに歩く速さが 20秒続くか、遅いまま 2分で出る。
  *   停車中のバスの振動が歩行のリズムに見えても、渋滞で歩く速さで進んでも、降りたとみなさない（実機 2026-12-23、#90）
  * - 移動手段の判定に、もみ合いを使わない（ADR-006。スマホの操作がもみ合いに見えても、降りた判定に響かない）
  * - 速さで乗り物に入ったあとに速さが途切れたら（トンネル・地下）、10分は動きでは出ない。動きだけで入ったときは保たない（#90）
  * - 精度の悪い（50m 以上の）速さ 0 は「分からない」として扱う（地下。#129）。精度のよい 0・精度の分からない 0 は今までどおり
  * - 見守りを始めた直後は「分からない」
- * - 速さが分からないとき、「乗り物らしい」が 1秒続いてから「乗り物で動いている」とみなす。
- *   止まっていた人が歩き出した瞬間の 0.5秒だけの「乗り物らしい」で、上げるのを休まないため（#73）
+ * - 速さが分からないとき、「小さな揺れ」が 1秒続いてから「乗り物で動いている」とみなす。
+ *   止まっていた人が歩き出した瞬間の 0.5秒だけの「小さな揺れ」で、上げるのを休まないため（#73）
  *
  * 単体テスト：今の動き（motionActivity.ts の結果）を手で並べて渡す。動きの見分け方（リズムの取りこぼしの保持など）
  * には依存しない。合成シナリオ（電車・バス・信号で立ち止まる）での動きは、結合テスト
@@ -41,11 +41,11 @@ describe('TransportTracker：乗り物の中（速さが分からないとき）
     assert.ok(states.every((s) => s.by === 'motion'))
   })
 
-  it('乗り物らしい動きが 10秒続くと、乗り物の中になる。その前でも、乗り物らしいが 1秒続けば「乗り物で動いている」', () => {
+  it('小さな揺れが 10秒続くと、乗り物の中になる。その前でも、小さな揺れが 1秒続けば「乗り物で動いている」', () => {
     // 乗った直後、「乗り物の中」と決まるまでの 10秒に、走行音で上がらないようにする
     const states = run(new TransportTracker(), [
       [30, 'walk'],
-      [20, 'vehicle'],
+      [20, 'smallShake'],
     ])
     assert.equal(states.find((s) => s.t === 30)!.movingByVehicle, false) // 0.5秒だけでは、まだ
     const riding = states.filter((s) => s.t >= 30.5)
@@ -54,12 +54,12 @@ describe('TransportTracker：乗り物の中（速さが分からないとき）
     assert.equal(inVehicle(states.find((s) => s.t === 35.5)!), true) // 直近 10秒（20件）のうち 12件（6割）
   })
 
-  it('止まっていた人が歩き出す瞬間の、0.5秒だけの「乗り物らしい」では、乗り物で動いているとみなさない（#73）', () => {
+  it('止まっていた人が歩き出す瞬間の、0.5秒だけの「小さな揺れ」では、乗り物で動いているとみなさない（#73）', () => {
     // 合成シナリオ「信号で 40秒立ち止まる」の 110.5秒で起きた並び。動きの窓（2秒）に、止まっている間と歩き始めが混ざる
     const states = run(new TransportTracker(), [
       [30, 'walk'],
       [40, 'still'],
-      [0.5, 'vehicle'],
+      [0.5, 'smallShake'],
       [30, 'walk'],
     ])
     assert.ok(states.every((s) => !s.movingByVehicle))
@@ -69,10 +69,10 @@ describe('TransportTracker：乗り物の中（速さが分からないとき）
   it('乗り物の中で停車して止まっても、段差で一瞬「歩く」に見えても、乗り物の中のまま', () => {
     const states = run(new TransportTracker(), [
       [30, 'walk'],
-      [20, 'vehicle'],
+      [20, 'smallShake'],
       [20, 'still'],
       [2, 'walk'],
-      [20, 'vehicle'],
+      [20, 'smallShake'],
     ])
     assert.ok(states.filter((s) => s.t >= 40).every(inVehicle))
   })
@@ -80,19 +80,19 @@ describe('TransportTracker：乗り物の中（速さが分からないとき）
   it('降りて 5秒続けて歩くと、乗り物の中から出て、歩きになる', () => {
     const states = run(new TransportTracker(), [
       [30, 'walk'],
-      [30, 'vehicle'],
+      [30, 'smallShake'],
       [10, 'walk'],
     ])
     assert.equal(inVehicle(states.find((s) => s.t === 64)!), true) // 歩いて 4.5秒
     assert.equal(states.find((s) => s.t === 64.5)!.mode, 'foot') // 歩いて 5秒
   })
 
-  it('もみ合いらしい動きが続いても、乗り物の中のまま（移動手段の判定に、もみ合いを使わない。ADR-006）', () => {
+  it('大きな揺れが続いても、乗り物の中のまま（移動手段の判定に、もみ合いを使わない。ADR-006）', () => {
     // 車内でつかまれたときに上げてよいかは、risePolicy.ts が決める（もみ合いなら、乗り物の中でも上げてよい）
     const states = run(new TransportTracker(), [
       [30, 'walk'],
-      [30, 'vehicle'],
-      [10, 'struggle'],
+      [30, 'smallShake'],
+      [10, 'largeShake'],
     ])
     // もみ合いは 60秒から
     assert.ok(states.filter((s) => s.t >= 60).every(inVehicle))
@@ -126,7 +126,7 @@ describe('TransportTracker：速さが分かるとき（#82）', () => {
   it('バス待ち：揺れが乗り物らしくても、遅ければ乗り物の中にならず、歩きのまま', () => {
     const states = runWithSpeed(new TransportTracker(), [
       [30, 'walk', 4],
-      [100, 'vehicle', 0], // 手に持って立つ（実機の揺れ 0.10〜0.32 は、合成の「乗り物らしい」と同じ範囲）
+      [100, 'smallShake', 0], // 手に持って立つ（実機の揺れ 0.10〜0.32 は、合成の「小さな揺れ」と同じ範囲）
     ])
     const waiting = states.filter((s) => s.t >= 30)
     assert.ok(waiting.every((s) => s.mode === 'foot' && s.by === 'speed' && !s.movingByVehicle))
@@ -136,7 +136,7 @@ describe('TransportTracker：速さが分かるとき（#82）', () => {
   it('時速 20km 以上が 10秒続くと乗り物の中。その前でも、速い間は「乗り物で動いている」', () => {
     const states = runWithSpeed(new TransportTracker(), [
       [30, 'walk', 4],
-      [30, 'vehicle', 30],
+      [30, 'smallShake', 30],
     ])
     const riding = states.filter((s) => s.t >= 30)
     assert.ok(riding.every((s) => s.movingByVehicle))
@@ -149,11 +149,11 @@ describe('TransportTracker：速さが分かるとき（#82）', () => {
     // 停車のたびに「降りた」と誤った（#90）。降りたかは、速さ（止まってから歩く速さ）だけで見る
     const states = runWithSpeed(new TransportTracker(), [
       [30, 'walk', 4],
-      [30, 'vehicle', 30],
+      [30, 'smallShake', 30],
       [60, 'walk', 0], // 1分の停車。ずっと歩行のリズム
-      [30, 'vehicle', 30],
-      [30, 'struggle', 1], // 停車中につかまれた・揺れた（もみ合い）も、降りた判定に使わない
-      [10, 'vehicle', 30],
+      [30, 'smallShake', 30],
+      [30, 'largeShake', 1], // 停車中につかまれた・揺れた（もみ合い）も、降りた判定に使わない
+      [10, 'smallShake', 30],
     ])
     assert.ok(states.filter((s) => s.t >= 40).every(inVehicle))
   })
@@ -161,9 +161,9 @@ describe('TransportTracker：速さが分かるとき（#82）', () => {
   it('渋滞：止まらずに歩く速さでのろのろ進んでも、乗り物の中のまま', () => {
     const states = runWithSpeed(new TransportTracker(), [
       [30, 'walk', 4],
-      [30, 'vehicle', 30],
-      [60, 'vehicle', 6],
-      [10, 'vehicle', 30],
+      [30, 'smallShake', 30],
+      [60, 'smallShake', 6],
+      [10, 'smallShake', 30],
     ])
     assert.ok(states.filter((s) => s.t >= 40).every(inVehicle))
   })
@@ -171,7 +171,7 @@ describe('TransportTracker：速さが分かるとき（#82）', () => {
   it('降りる：止まって（時速 2km 未満が 5秒以上）から、歩く速さが 20秒続くと出る', () => {
     const states = runWithSpeed(new TransportTracker(), [
       [30, 'walk', 4],
-      [60, 'vehicle', 30],
+      [60, 'smallShake', 30],
       [8, 'still', 0], // 停留所で止まり、ドアまで（90〜97秒）
       [30, 'walk', 4], // 98秒から歩く速さ
     ])
@@ -182,9 +182,9 @@ describe('TransportTracker：速さが分かるとき（#82）', () => {
   it('止まった時間が 5秒に届かなければ（信号で一瞬止まって、のろのろ進む）、乗り物の中のまま', () => {
     const states = runWithSpeed(new TransportTracker(), [
       [30, 'walk', 4],
-      [60, 'vehicle', 30],
+      [60, 'smallShake', 30],
       [4, 'still', 0],
-      [40, 'vehicle', 5],
+      [40, 'smallShake', 5],
     ])
     assert.ok(states.filter((s) => s.t >= 40).every(inVehicle))
   })
@@ -192,10 +192,10 @@ describe('TransportTracker：速さが分かるとき（#82）', () => {
   it('止まったあとに一度走り出せば（時速 9km 以上）、前に止まったことは数えない', () => {
     const states = runWithSpeed(new TransportTracker(), [
       [30, 'walk', 4],
-      [60, 'vehicle', 30],
+      [60, 'smallShake', 30],
       [10, 'still', 0], // 停留所
-      [10, 'vehicle', 25], // また走り出す
-      [40, 'vehicle', 6], // 渋滞
+      [10, 'smallShake', 25], // また走り出す
+      [40, 'smallShake', 6], // 渋滞
     ])
     assert.ok(states.filter((s) => s.t >= 40).every(inVehicle))
   })
@@ -203,7 +203,7 @@ describe('TransportTracker：速さが分かるとき（#82）', () => {
   it('歩き出してすぐ、GPS のぶれで一瞬 2km 未満になっても、止まったことは覚えていて、そこから 20秒で出る', () => {
     const states = runWithSpeed(new TransportTracker(), [
       [30, 'walk', 4],
-      [60, 'vehicle', 30],
+      [60, 'smallShake', 30],
       [8, 'still', 0], // 90〜97秒
       [5, 'walk', 4], // 98〜102秒
       [1, 'walk', 1], // 103秒：ぶれ
@@ -218,9 +218,9 @@ describe('TransportTracker：速さが分かるとき（#82）', () => {
     // 移動手段は、基本は位置の速さで決める（ADR-006）。体の動きによらず、歩く速さで出ることを担保する
     const states = runWithSpeed(new TransportTracker(), [
       [30, 'walk', 4],
-      [60, 'vehicle', 30],
+      [60, 'smallShake', 30],
       [8, 'still', 0],
-      [30, 'struggle', 5],
+      [30, 'largeShake', 5],
     ])
     assert.equal(states.find((s) => s.t === 117)!.mode, 'foot')
   })
@@ -228,9 +228,9 @@ describe('TransportTracker：速さが分かるとき（#82）', () => {
   it('降りたあと歩行のリズムが取れなくても（バッグの中）、止まったあと歩く速さが 20秒続けば出る', () => {
     const states = runWithSpeed(new TransportTracker(), [
       [30, 'walk', 4],
-      [60, 'vehicle', 30],
-      [8, 'vehicle', 0],
-      [30, 'vehicle', 3],
+      [60, 'smallShake', 30],
+      [8, 'smallShake', 0],
+      [30, 'smallShake', 3],
     ])
     assert.equal(states.find((s) => s.t === 117)!.mode, 'foot')
   })
@@ -238,8 +238,8 @@ describe('TransportTracker：速さが分かるとき（#82）', () => {
   it('歩く速さにも届かず（時速 2km 未満）、歩行のリズムも取れなければ、遅いまま 2分で出る', () => {
     const states = runWithSpeed(new TransportTracker(), [
       [30, 'walk', 4],
-      [60, 'vehicle', 30],
-      [130, 'vehicle', 1],
+      [60, 'smallShake', 30],
+      [130, 'smallShake', 1],
     ])
     assert.equal(inVehicle(states.find((s) => s.t === 209.5)!), true)
     assert.equal(inVehicle(states.find((s) => s.t === 210)!), false) // 遅くなった 90秒から 2分
@@ -256,8 +256,8 @@ describe('TransportTracker：速さが分かるとき（#82）', () => {
   it('地下で位置が届かなくなったら、10秒後から動きで判定する。乗り物の中は、そのまま続く', () => {
     const states = runWithSpeed(new TransportTracker(), [
       [30, 'walk', 4],
-      [30, 'vehicle', 40],
-      [60, 'vehicle', undefined], // 地下に入った
+      [30, 'smallShake', 40],
+      [60, 'smallShake', undefined], // 地下に入った
     ])
     const underground = states.filter((s) => s.t >= 60)
     assert.ok(underground.every(inVehicle))
@@ -284,9 +284,9 @@ describe('TransportTracker：速さが途切れたとき（トンネル・地下
   it('速さで乗り物に入ったあと途切れたら、振動で歩行のリズムが 55秒続いても乗り物のまま。速さが戻れば、止まって歩く速さ 20秒で出る', () => {
     const states = runWithSpeed(new TransportTracker(), [
       [30, 'walk', 4],
-      [30, 'vehicle', 40], // 40秒に乗り物の中
+      [30, 'smallShake', 40], // 40秒に乗り物の中
       [55, 'walk', undefined], // トンネル。振動から歩行のリズム（実機のバスで最長 55秒）
-      [20, 'vehicle', 40], // トンネルを出て、速さが戻る
+      [20, 'smallShake', 40], // トンネルを出て、速さが戻る
       [10, 'still', 0], // 駅に止まる
       [30, 'walk', 4], // 降りて歩く
     ])
@@ -298,8 +298,8 @@ describe('TransportTracker：速さが途切れたとき（トンネル・地下
   it('保つのは、速さが分からなくなってから 10分まで。そのあとは、動きで判定する（5秒歩けば出る）', () => {
     const states = runWithSpeed(new TransportTracker(), [
       [30, 'walk', 4],
-      [30, 'vehicle', 40],
-      [60, 'vehicle', undefined], // 最後の速さは 59秒。69.5秒から「分からない」
+      [30, 'smallShake', 40],
+      [60, 'smallShake', undefined], // 最後の速さは 59秒。69.5秒から「分からない」
       [600, 'walk', undefined], // 地下の駅を歩き続ける
     ])
     assert.ok(inVehicle(states.find((s) => s.t === 669)!)) // 歩いて 549秒たっても、保つ間は出ない
@@ -311,7 +311,7 @@ describe('TransportTracker：速さが途切れたとき（トンネル・地下
     // 保つと、その誤りが 10分続き、警戒レベルが上がらなくなる
     const states = runWithSpeed(new TransportTracker(), [
       [30, 'walk', undefined],
-      [20, 'vehicle', undefined], // 35.5秒に乗り物の中
+      [20, 'smallShake', undefined], // 35.5秒に乗り物の中
       [10, 'walk', undefined],
     ])
     assert.ok(inVehicle(states.find((s) => s.t === 54)!))
@@ -333,21 +333,21 @@ describe('TransportTracker：精度の悪い速さ 0（地下。#129）', () => 
     return states
   }
 
-  it('精度 100m の 0 は「分からない」。速さが古くなったあとは、動きで決める（乗り物らしい揺れで乗り物になる）', () => {
+  it('精度 100m の 0 は「分からない」。速さが古くなったあとは、動きで決める（小さな揺れで乗り物になる）', () => {
     // 地下鉄の中：速さは 0・精度 100m で届き続ける（12/25・12/26 の記録）。0 を信じると、ずっと「止まっている（徒歩）」
     const states = runWithAccuracy(new TransportTracker(), [
       [30, 'walk', 4, 5],
-      [60, 'vehicle', 0, 100],
+      [60, 'smallShake', 0, 100],
     ])
     const underground = states.filter((s) => s.t >= 41)
     assert.ok(underground.every((s) => s.by === 'motion' && s.speedMps === null)) // 最後の確かな速さ（29秒）から 10秒で古くなる
     assert.ok(inVehicle(states.at(-1)!))
   })
 
-  it('精度 10m の 0 は、今までどおり「止まっている」。乗り物らしい揺れでも、乗り物にならない（バス待ち）', () => {
+  it('精度 10m の 0 は、今までどおり「止まっている」。小さな揺れでも、乗り物にならない（バス待ち）', () => {
     const states = runWithAccuracy(new TransportTracker(), [
       [30, 'walk', 4, 5],
-      [60, 'vehicle', 0, 10],
+      [60, 'smallShake', 0, 10],
     ])
     assert.ok(states.filter((s) => s.t >= 30).every((s) => s.by === 'speed' && s.mode === 'foot'))
   })
@@ -355,7 +355,7 @@ describe('TransportTracker：精度の悪い速さ 0（地下。#129）', () => 
   it('精度の分からない 0 は、今までどおり 0 として使う（精度を残す前の記録・合成データ）', () => {
     const states = runWithAccuracy(new TransportTracker(), [
       [30, 'walk', 4, undefined],
-      [60, 'vehicle', 0, undefined],
+      [60, 'smallShake', 0, undefined],
     ])
     assert.ok(states.filter((s) => s.t >= 30).every((s) => s.by === 'speed' && s.mode === 'foot'))
   })

@@ -2,7 +2,7 @@
  * ①の見直し（src/core/activityReview.ts）のテスト。
  *
  * [このファイルが担保すること]（Issue #120、ADR-006 の追記）
- * - もみ合いらしい動きでも、回転がくり返し（腕を振る）、歩く速さで進んでいれば「歩く」になる
+ * - 大きな揺れでも、回転がくり返し（腕を振る）、歩く速さで進んでいれば「歩く」になる
  * - 速さが分からない（地下・屋内・始めた直後）・止まっている・速い間は、もみ合いのまま（見逃しを避ける）
  * - 回転が不規則なら、歩く速さでも、もみ合いのまま（歩いている途中につかまれた。GPS の速さは数秒残る）
  * - もみ合い以外の動きは、変えない
@@ -17,7 +17,7 @@ import type { Activity } from '../../src/core/motionActivity.ts'
 import type { MotionFeatures } from '../../src/core/motionFeatures.ts'
 import type { TransportState } from '../../src/core/transport.ts'
 
-/** 実機の腕を振る歩き（12/27）に近い、もみ合いらしい動き。くり返しの強さだけを変える */
+/** 実機の腕を振る歩き（12/27）に近い、大きな揺れ。くり返しの強さだけを変える */
 function motion(gyroRepeat: number): MotionFeatures {
   return { t: 100, accelMean: 10, accelStd: 3.5, jerkMax: 80, stepHz: 0, stepStrength: 0.3, gyroMean: 150, pitchChangeDeg: 5, gyroRepeat }
 }
@@ -30,36 +30,36 @@ function transport(kmh: number | null): TransportState {
 const SWING = 0.98 // 実機の腕振り
 const IRREGULAR = 0.35 // 合成のもみ合い
 
-describe('reviewActivity：もみ合いらしい動きを、回転のくり返しと速さで見直す', () => {
+describe('reviewActivity：大きな揺れを、回転のくり返しと速さで見直す', () => {
   it('回転がくり返し、時速 4.5km で進んでいれば「歩く」（手に持って腕を振って歩く）', () => {
-    assert.equal(reviewActivity('struggle', motion(SWING), transport(4.5)), 'walk')
+    assert.equal(reviewActivity('largeShake', motion(SWING), transport(4.5)), 'walk')
   })
 
   it('速さが分からなければ、もみ合いのまま（地下・屋内。見逃しを避ける向きに倒す）', () => {
-    assert.equal(reviewActivity('struggle', motion(SWING), transport(null)), 'struggle')
+    assert.equal(reviewActivity('largeShake', motion(SWING), transport(null)), 'largeShake')
   })
 
   it('止まっている・ゆっくり（時速 3km 未満）なら、もみ合いのまま（引っ張り合いは前に進まない）', () => {
-    assert.deepEqual([0, 1.5, 2.9].map((kmh) => reviewActivity('struggle', motion(SWING), transport(kmh))), ['struggle', 'struggle', 'struggle'])
+    assert.deepEqual([0, 1.5, 2.9].map((kmh) => reviewActivity('largeShake', motion(SWING), transport(kmh))), ['largeShake', 'largeShake', 'largeShake'])
   })
 
   it('時速 7km より速ければ、もみ合いのまま（歩く速さの帯の外）', () => {
-    assert.equal(reviewActivity('struggle', motion(SWING), transport(9)), 'struggle')
+    assert.equal(reviewActivity('largeShake', motion(SWING), transport(9)), 'largeShake')
   })
 
   it('境目：時速 3km と 7km ちょうどは歩く。くり返しの強さは 0.6 ちょうどから', () => {
-    assert.equal(reviewActivity('struggle', motion(SWING), transport(3)), 'walk')
-    assert.equal(reviewActivity('struggle', motion(SWING), transport(7)), 'walk')
-    assert.equal(reviewActivity('struggle', motion(0.6), transport(4.5)), 'walk')
-    assert.equal(reviewActivity('struggle', motion(0.59), transport(4.5)), 'struggle')
+    assert.equal(reviewActivity('largeShake', motion(SWING), transport(3)), 'walk')
+    assert.equal(reviewActivity('largeShake', motion(SWING), transport(7)), 'walk')
+    assert.equal(reviewActivity('largeShake', motion(0.6), transport(4.5)), 'walk')
+    assert.equal(reviewActivity('largeShake', motion(0.59), transport(4.5)), 'largeShake')
   })
 
   it('回転が不規則なら、歩く速さでも、もみ合いのまま（歩いている途中につかまれた。速さは数秒残る）', () => {
-    assert.equal(reviewActivity('struggle', motion(IRREGULAR), transport(4.5)), 'struggle')
+    assert.equal(reviewActivity('largeShake', motion(IRREGULAR), transport(4.5)), 'largeShake')
   })
 
   it('もみ合い以外の動きは、変えない', () => {
-    const others: Activity[] = ['walk', 'run', 'still', 'vehicle']
+    const others: Activity[] = ['walk', 'run', 'still', 'smallShake']
     assert.deepEqual(
       others.map((a) => reviewActivity(a, motion(SWING), transport(4.5))),
       others,
@@ -67,7 +67,7 @@ describe('reviewActivity：もみ合いらしい動きを、回転のくり返�
   })
 
   it('オプションで、くり返しの下限と速さの帯を変えられる', () => {
-    assert.equal(reviewActivity('struggle', motion(SWING), transport(4.5), { minGyroRepeat: 2 }), 'struggle')
-    assert.equal(reviewActivity('struggle', motion(SWING), transport(9), { walkMaxMps: 10 / 3.6 }), 'walk')
+    assert.equal(reviewActivity('largeShake', motion(SWING), transport(4.5), { minGyroRepeat: 2 }), 'largeShake')
+    assert.equal(reviewActivity('largeShake', motion(SWING), transport(9), { walkMaxMps: 10 / 3.6 }), 'walk')
   })
 })

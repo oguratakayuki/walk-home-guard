@@ -43,9 +43,9 @@ export const FEATURE_LABELS: Record<string, { title: string; unit: string }> = {
 export const ACTIVITY_LABELS: Record<Activity, string> = {
   walk: '歩く',
   run: '走る',
-  still: '止まっている',
-  vehicle: '乗り物らしい',
-  struggle: 'もみ合いらしい',
+  still: '揺れない',
+  smallShake: '小さな揺れ',
+  largeShake: '大きな揺れ',
 }
 
 /** 記録モード（#21）の区間の名前 */

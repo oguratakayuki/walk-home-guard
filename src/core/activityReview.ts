@@ -1,5 +1,5 @@
 /**
- * ①の見直し（ADR-006 の追記、#120）。「もみ合いらしい」動きを、回転のくり返しと速さで見直す。
+ * ①の見直し（ADR-006 の追記、#120）。「大きな揺れ」を、回転のくり返しと速さで見直す。
  *
  * 手に持って腕を振って歩くと、腕の振りの揺れで 1歩ごとの揺れが埋もれ、歩くリズムが取れない。
  * ①（motionActivity.ts）の決まりは「リズムがなく、揺れか回転が大きい」なので、もみ合いになっていた
@@ -41,14 +41,14 @@ export const ACTIVITY_REVIEW_DEFAULTS: Readonly<Required<ActivityReviewOptions>>
   walkMaxMps: 7 / 3.6,
 }
 
-/** ①の結果を見直す。もみ合いらしいが、腕を振って歩く速さで進んでいれば「歩く」にする */
+/** ①の結果を見直す。大きな揺れだが、腕を振って歩く速さで進んでいれば「歩く」にする */
 export function reviewActivity(
   activity: Activity,
   motion: MotionFeatures,
   transport: TransportState,
   options: ActivityReviewOptions = {},
 ): Activity {
-  if (activity !== 'struggle') return activity
+  if (activity !== 'largeShake') return activity
   const o = { ...ACTIVITY_REVIEW_DEFAULTS, ...options }
   const speed = transport.speedMps
   const walkingPace = speed !== null && speed >= o.walkMinMps && speed <= o.walkMaxMps

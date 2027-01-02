@@ -5,7 +5,7 @@
  * - 歩いた・走った・もみ合ったあと 2分までは、立ち止まっていても上げてよい（信号で立ち止まったところをつかまれる場面）
  * - 2分を過ぎて止まったまま（長く座っている）・一度も歩いていない間は上げない
  * - 移動手段が乗り物の間、乗り物で動いているようなとき（乗った直後）は上げない
- * - もみ合いらしい動きなら、乗り物の中でも、すぐに上げてよい（見逃さないことを優先）
+ * - 大きな揺れなら、乗り物の中でも、すぐに上げてよい（見逃さないことを優先）
  * - 移動手段が「分からない」は、歩きと同じに扱う（乗り物とみなして見逃すほうが困る）
  *
  * 単体テスト：今の動きと移動手段（motionActivity.ts・transport.ts の結果）を手で作って渡す。移動手段をどう決めたかには依存しないことも、
@@ -63,7 +63,7 @@ describe('RisePolicy：移動手段', () => {
   it('移動手段が乗り物の間は、歩いたばかりでも上げない', () => {
     const results = run([
       [30, 'walk'],
-      [30, 'vehicle', 'vehicle', true],
+      [30, 'smallShake', 'vehicle', true],
       [30, 'still', 'vehicle', false], // 停車中
     ])
     assert.ok(results.filter((r) => r.t >= 30).every((r) => !r.allowed))
@@ -72,16 +72,16 @@ describe('RisePolicy：移動手段', () => {
   it('乗った直後、移動手段が決まる前でも、乗り物で動いているようなら上げない（走行音で上がらない）', () => {
     const results = run([
       [30, 'walk'],
-      [5, 'vehicle', 'foot', true],
+      [5, 'smallShake', 'foot', true],
     ])
     assert.ok(results.filter((r) => r.t >= 30).every((r) => !r.allowed))
   })
 
-  it('もみ合いらしい動きなら、乗り物の中でも上げてよい（車内でつかまれる場面を見逃さない）', () => {
+  it('大きな揺れなら、乗り物の中でも上げてよい（車内でつかまれる場面を見逃さない）', () => {
     const results = run([
       [30, 'walk'],
-      [30, 'vehicle', 'vehicle', true],
-      [2, 'struggle', 'vehicle', true],
+      [30, 'smallShake', 'vehicle', true],
+      [2, 'largeShake', 'vehicle', true],
     ])
     assert.ok(results.filter((r) => r.t >= 60).every((r) => r.allowed))
   })

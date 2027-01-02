@@ -73,7 +73,7 @@ describe('機能7：警戒レベル — 歩いて移動している間だけ上�
   it('信号で 40秒立ち止まって、また歩く：ずっと Lv.0。立ち止まる・歩き出す瞬間にも、上げるのを休まない（#73）', async () => {
     const { ticks, states } = await runScenario('stopAtSignal')
     assert.deepEqual(changes(states), ['62:0'])
-    // 前は、歩き出した 110.5秒に 0.5秒だけ「乗り物らしい」になり、「休む」→ 0.5秒後に「再開」と出ていた
+    // 前は、歩き出した 110.5秒に 0.5秒だけ「小さな揺れ」になり、「休む」→ 0.5秒後に「再開」と出ていた
     assert.ok(ticks.every((t) => !t.alert.gated))
   })
 
@@ -121,13 +121,13 @@ describe('機能7：警戒レベル — 歩いて移動している間だけ上�
 describe('機能7：警戒レベル — 位置の速さで、乗り物の中かどうかを決める（#82）', () => {
   // busWaitAndRide：歩く（〜70秒）→ 手に持ってバスを待つ（〜190秒）→ バス（190〜380秒。停留所で止まる 275〜295秒）
   // → 降りる停留所で止まる（380〜388秒）→ 降りて歩く（388〜428秒）。速さ（GPS）は 1秒ごと
-  it('速さがあれば、バス待ち（手の震えが乗り物らしい揺れ）は乗り物の中にならず、上げられるまま', async () => {
+  it('速さがあれば、バス待ち（手の震えが小さな揺れ）は乗り物の中にならず、上げられるまま', async () => {
     const { ticks } = await runScenario('busWaitAndRide')
     const waiting = between(ticks, 70, 189.5)
     assert.ok(waiting.every((t) => t.transport.mode !== 'vehicle' && !t.alert.gated))
-    // 手の震えは、0.5秒ごとの見分けでは「乗り物らしい」のまま（動きだけでは区別できない、の再現）
-    const vehicleLike = waiting.filter((t) => t.activity === 'vehicle').length
-    assert.ok(vehicleLike / waiting.length > 0.9, `乗り物らしい ${vehicleLike}/${waiting.length}`)
+    // 手の震えは、0.5秒ごとの見分けでは「小さな揺れ」のまま（動きだけでは区別できない、の再現）
+    const vehicleLike = waiting.filter((t) => t.activity === 'smallShake').length
+    assert.ok(vehicleLike / waiting.length > 0.9, `小さな揺れ ${vehicleLike}/${waiting.length}`)
   })
 
   it('速さがなければ（位置の許可がない）、同じバス待ちが乗り物の中になる（#82 より前の実機の誤り）', async () => {
@@ -162,7 +162,7 @@ describe('機能7：警戒レベル — ポケット・バッグの中で歩く�
   it('ポケットで歩き続けても、「もみ合い」と判定せず、ずっと Lv.0', async () => {
     const { ticks, states } = await runRecording(synthesize([{ durationSec: 180, gait: 'pocketWalk', sound: 'street' }]))
     // 窓が埋まる最初の 2秒を除く
-    const struggles = between(ticks, 2.5, 180).filter((t) => t.activity === 'struggle')
+    const struggles = between(ticks, 2.5, 180).filter((t) => t.activity === 'largeShake')
     assert.deepEqual(struggles.map((t) => t.t), [])
     assert.deepEqual(changes(states), ['62:0'])
   })
@@ -179,8 +179,8 @@ describe('機能7：警戒レベル — 手に持って腕を振って歩く（#
   it('歩く速さなら、もみ合いにせず「歩く」。Lv.2 にはならない。持ち方が変わった直後の Lv.1 は、覚え直すと Lv.0 に戻る', async () => {
     const { ticks, states } = await runScenario('swingWalk')
     const swinging = between(ticks, 72, 190)
-    assert.ok(swinging.every((t) => t.rawActivity === 'struggle' || t.rawActivity === 'walk'), '①は、もみ合いらしい（見直す前）')
-    assert.deepEqual(swinging.filter((t) => t.activity === 'struggle').map((t) => t.t), [])
+    assert.ok(swinging.every((t) => t.rawActivity === 'largeShake' || t.rawActivity === 'walk'), '①は、大きな揺れ（見直す前）')
+    assert.deepEqual(swinging.filter((t) => t.activity === 'largeShake').map((t) => t.t), [])
     assert.ok(states.every((s) => s.level !== 2))
     assert.equal(states.at(-1)!.level, 0)
   })
@@ -191,13 +191,13 @@ describe('機能7：警戒レベル — 手に持って腕を振って歩く（#
       { durationSec: 30, gait: 'swingWalk', sound: 'street' },
     ])
     const { ticks } = await runRecording(withoutSpeed)
-    assert.ok(between(ticks, 75, 100).every((t) => t.activity === 'struggle'))
+    assert.ok(between(ticks, 75, 100).every((t) => t.activity === 'largeShake'))
   })
 
   it('歩いている途中につかまれて叫ぶと、速さが歩く速さのまま残っていても、今までどおり 2秒以内に Lv.2', async () => {
     const { ticks, states } = await runScenario('grabbedWhileWalking')
     // 見直しで「歩く」に変えた 0.5秒がない（回転が不規則なため）
-    assert.deepEqual(ticks.filter((t) => t.rawActivity === 'struggle' && t.activity !== 'struggle').map((t) => t.t), [])
+    assert.deepEqual(ticks.filter((t) => t.rawActivity === 'largeShake' && t.activity !== 'largeShake').map((t) => t.t), [])
     const lv2 = states.find((s) => s.level === 2)
     assert.ok(lv2 && lv2.t <= 72, `${lv2?.t}`)
   })
@@ -212,7 +212,7 @@ describe('機能7：警戒レベル — 手に持って腕を振って歩く（#
 describe('機能7：警戒レベル — 腕を振って歩き出した直後に、大きな音（#102）', () => {
   it('腕を振って歩いていると見直すので、Lv.1 止まり。Lv.2 にはならない', async () => {
     const { ticks, states } = await runScenario('swingWalkThenLoud')
-    assert.ok(between(ticks, 72, 80).some((t) => t.rawActivity === 'struggle' && t.activity === 'walk'), '見直しが起きている')
+    assert.ok(between(ticks, 72, 80).some((t) => t.rawActivity === 'largeShake' && t.activity === 'walk'), '見直しが起きている')
     assert.ok(states.every((s) => s.level !== 2))
     assert.ok(states.some((s) => s.level === 1), '大きな音と振り始めで、Lv.1 にはなる')
   })

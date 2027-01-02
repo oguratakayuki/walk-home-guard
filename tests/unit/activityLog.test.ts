@@ -93,15 +93,15 @@ describe('ActivityLog：出来事', () => {
     const log = new ActivityLog(START)
     for (let i = 0; i < 40; i++) {
       const t = i * 0.5
-      log.push(tick(t, { activity: 'vehicle', stepHz: 0.4, accelStd: 0.12, gyroMean: 4, inVehicle: t >= 15 }))
+      log.push(tick(t, { activity: 'smallShake', stepHz: 0.4, accelStd: 0.12, gyroMean: 4, inVehicle: t >= 15 }))
     }
     const lines = log.toText().split('\n')
     const enter = lines.findIndex((l) => l.includes('乗り物の中とみなした'))
     assert.equal(lines[enter], 'E 09:00:15.0 乗り物の中とみなした')
     const details = lines.slice(enter - 20, enter)
     assert.ok(details.every((l) => l.startsWith('D ')))
-    assert.equal(details[0], 'D 09:00:05.5 乗 0.40 0.120 4.0 -')
-    assert.equal(details.at(-1), 'D 09:00:15.0 乗 0.40 0.120 4.0 -')
+    assert.equal(details[0], 'D 09:00:05.5 小 0.40 0.120 4.0 -')
+    assert.equal(details.at(-1), 'D 09:00:15.0 小 0.40 0.120 4.0 -')
   })
 
   it('降りた・休む・再開・レベルの変化・センサーの停止と復帰・押したボタンを、1行ずつ書く', () => {
@@ -136,7 +136,7 @@ describe('ActivityLog：大きさの上限', () => {
     for (let i = 0; i < 4 * 3600 * 2; i++) {
       const t = i * 0.5
       const riding = Math.floor(t / 600) % 2 === 1
-      log.push(tick(t, { activity: riding ? 'vehicle' : 'walk', inVehicle: riding, gated: riding }))
+      log.push(tick(t, { activity: riding ? 'smallShake' : 'walk', inVehicle: riding, gated: riding }))
     }
     const text = log.toText()
     const bytes = new TextEncoder().encode(text).length

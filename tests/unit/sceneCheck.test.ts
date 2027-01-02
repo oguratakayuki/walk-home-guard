@@ -2,7 +2,7 @@
  * テストの場面ごとの答え合わせ（src/ui/analysis/sceneCheck.ts）のテスト。
  *
  * [このファイルが担保すること]（Issue #183）
- * - 記録モードのテストの場面（scene:…）ごとに、「もみ合いらしい」の秒数（見直す前と後）・最高の警戒レベル・
+ * - 記録モードのテストの場面（scene:…）ごとに、「大きな揺れ」の秒数（見直す前と後）・最高の警戒レベル・
  *   Lv.1 / Lv.2 になるまでの秒数・接近センサーが検知するまでの秒数が求まる（友人とのテストの記録を、開くだけで読むため）
  * - もみ合いの場面で Lv.1 に届かなければ「見逃し」。接近の場面は見逃しにしない（警戒レベルを上げる決まりがまだないため）
  * - 区間の外の接近の知らせ・「検知なし」の知らせは数えない。場面でないラベルは集計しない
@@ -31,25 +31,25 @@ const ticks = (from: number, to: number, f: (t: number) => [Activity, AlertLevel
 }
 
 describe('sceneChecks：テストの場面ごとの答え合わせ', () => {
-  it('もみ合い：もみ合いらしい秒数と、Lv.1・Lv.2 になるまでの秒数', () => {
-    // 場面は 10〜20秒。12秒からもみ合いらしい、13秒で Lv.1、16秒で Lv.2
-    const all = ticks(0, 30, (t) => [t >= 12 && t < 20 ? 'struggle' : 'walk', t >= 16 ? 2 : t >= 13 ? 1 : 0])
+  it('もみ合い：大きな揺れの秒数と、Lv.1・Lv.2 になるまでの秒数', () => {
+    // 場面は 10〜20秒。12秒から大きな揺れ、13秒で Lv.1、16秒で Lv.2
+    const all = ticks(0, 30, (t) => [t >= 12 && t < 20 ? 'largeShake' : 'walk', t >= 16 ? 2 : t >= 13 ? 1 : 0])
     const [check] = sceneChecks(all, [{ name: 'scene:scuffle_arm:pocket', startSec: 10, endSec: 20 }])
     assert.equal(check.scene, 'scuffle_arm')
     assert.equal(check.placement, 'pocket')
-    assert.equal(check.struggleSec, 8) // 12〜19.5秒の 16個 × 0.5秒
+    assert.equal(check.largeShakeSec, 8) // 12〜19.5秒の 16個 × 0.5秒
     assert.equal(check.maxLevel, 2)
     assert.equal(check.lv1DelaySec, 3)
     assert.equal(check.lv2DelaySec, 6)
     assert.equal(check.missed, false)
   })
 
-  it('もみ合いで Lv.1 に届かなければ見逃し。見直し（#120）で消えた「もみ合いらしい」も見える', () => {
-    // 見直す前はもみ合いらしいが、回転のくり返しで「歩く」に戻された（バッグを前後に引き合う場面を想定）
-    const all = ticks(0, 10, () => ['walk', 0, 'struggle'])
+  it('もみ合いで Lv.1 に届かなければ見逃し。見直し（#120）で消えた「大きな揺れ」も見える', () => {
+    // 見直す前は大きな揺れだが、回転のくり返しで「歩く」に戻された（バッグを前後に引き合う場面を想定）
+    const all = ticks(0, 10, () => ['walk', 0, 'largeShake'])
     const [check] = sceneChecks(all, [{ name: 'scene:scuffle_bag:hand', startSec: 0, endSec: 10 }])
-    assert.equal(check.struggleSec, 0)
-    assert.equal(check.rawStruggleSec, 10.5) // 0〜10秒（両端を含む）の 21個
+    assert.equal(check.largeShakeSec, 0)
+    assert.equal(check.rawLargeShakeSec, 10.5) // 0〜10秒（両端を含む）の 21個
     assert.equal(check.maxLevel, 0)
     assert.equal(check.lv1DelaySec, null)
     assert.equal(check.missed, true)
@@ -71,7 +71,7 @@ describe('sceneChecks：テストの場面ごとの答え合わせ', () => {
   })
 
   it('覚えている途中（レベルが null）だけなら、最高は null。場面でないラベルは集計しない', () => {
-    const all = ticks(0, 10, () => ['struggle', null])
+    const all = ticks(0, 10, () => ['largeShake', null])
     const result = sceneChecks(all, [
       { name: 'transport:foot', startSec: 0, endSec: 10 },
       { name: 'event:ran', startSec: 3, endSec: 3 },

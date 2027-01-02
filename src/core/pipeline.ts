@@ -9,7 +9,7 @@
  * pushHandling(s)   ─▶ スマホを操作中か（#103）。記録・解析ビューに残す。Lv.2 の判定は、既定では変わらない（#113）
  *
  * 今の動き（motionActivity.ts）・移動手段（transport.ts）から、警戒レベルを上げてよいか（risePolicy.ts）を決めて、
- * 警戒レベルに渡す（ADR-006）。その間で、もみ合いらしい動きを、回転のくり返しと速さで見直す（activityReview.ts、#120）。
+ * 警戒レベルに渡す（ADR-006）。その間で、大きな揺れを、回転のくり返しと速さで見直す（activityReview.ts、#120）。
  * ```
  *
  * 音と動きの特徴量は、別々の呼び出しで出来上がる（音は 1024 サンプルごと、動きは約17ms ごとに届く）。
@@ -56,7 +56,7 @@ export interface PipelineTick {
   motion: MotionFeatures
   /** 特徴ベクトル（featureVector.ts の FEATURES の順） */
   x: number[]
-  /** 今の動き（歩く・乗り物らしい など。#56）。もみ合いらしい動きを、回転のくり返しと速さで見直したあと（#120） */
+  /** 今の動き（歩く・小さな揺れ など。#56）。大きな揺れを、回転のくり返しと速さで見直したあと（#120） */
   activity: Activity
   /** ①（motionActivity.ts）の結果そのもの。見直す前。②（移動手段）はこちらを使う */
   rawActivity: Activity
@@ -176,12 +176,12 @@ export class DetectionPipeline {
     // ① 体の動き → ② 移動手段 → ①の見直し → 上げてよいか（警戒の方針）の順に決める（ADR-006）
     const rawActivity = this.motionActivity.push(motion)
     const transport = this.transport.push(motion.t, rawActivity)
-    // もみ合いらしいが、腕を振って歩く速さで進んでいれば「歩く」（#120）。②には渡さない（②の速さで見直すため）
+    // 大きな揺れだが、腕を振って歩く速さで進んでいれば「歩く」（#120）。②には渡さない（②の速さで見直すため）
     const activity = reviewActivity(rawActivity, motion, transport, this.reviewOptions)
     // 「普段の状態」は、歩いている間だけ覚える（走る・止まる・乗り物の中は覚えない。#56）。手に持って腕を振る歩きも覚える
     const anomaly = this.scorer.push(audio.t, x, activity === 'walk')
-    // もみ合いらしい動きを「歩く」に見直したら、その動きの外れは腕振りで説明できる。Lv.2 の「動き」に数えない（#102）
-    const motionExplained = rawActivity === 'struggle' && activity === 'walk'
+    // 大きな揺れを「歩く」に見直したら、その動きの外れは腕振りで説明できる。Lv.2 の「動き」に数えない（#102）
+    const motionExplained = rawActivity === 'largeShake' && activity === 'walk'
     // 上げてよいかの結果は alert.gated に残る
     const alert = this.machine.push(anomaly, this.risePolicy.push(motion.t, activity, transport), this.handling.isHandling(audio.t), motionExplained)
     return [{ t: audio.t, audio, motion, x, activity, rawActivity, transport, anomaly, alert }]

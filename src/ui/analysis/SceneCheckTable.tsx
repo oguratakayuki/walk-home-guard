@@ -22,7 +22,7 @@ export function SceneCheckTable({ checks }: { checks: readonly SceneCheck[] }) {
             <th>場面</th>
             <th>置き場所</th>
             <th>時刻</th>
-            <th>もみ合いらしい</th>
+            <th>大きな揺れ</th>
             <th>見直す前</th>
             <th>最高</th>
             <th>Lv.1 まで</th>
@@ -38,8 +38,8 @@ export function SceneCheckTable({ checks }: { checks: readonly SceneCheck[] }) {
               <td>
                 {Math.round(c.label.startSec)}〜{Math.round(c.label.endSec)}秒
               </td>
-              <td>{sec(c.struggleSec)}</td>
-              <td>{sec(c.rawStruggleSec)}</td>
+              <td>{sec(c.largeShakeSec)}</td>
+              <td>{sec(c.rawLargeShakeSec)}</td>
               <td>{c.maxLevel === null ? '—' : `Lv.${c.maxLevel}`}</td>
               <td>{sec(c.lv1DelaySec)}</td>
               <td>{sec(c.lv2DelaySec)}</td>
