@@ -100,6 +100,8 @@ export interface RegisteredTrip {
   /** 位置が当てにならない区間（#186）。登録を終えたときに求める。時刻だけなので、確かめたあとも残す */
   weakSpans?: WeakSpan[]
   segments: RouteSegment[]
+  /** user：本人が区間を分けた・つなげた（#188）。分け方を推測し直さない（手段は modeBy で区間ごとに持つ） */
+  segmentsBy?: 'user'
 }
 
 /** 点を間引く間隔（ADR-003）：10秒か 20m ごとに 1点 */
@@ -356,7 +358,7 @@ export function withSubwayGuesses(trip: RegisteredTrip, net: RailNetwork): Regis
 export function splitAtSpans(trip: RegisteredTrip): RegisteredTrip {
   const spans = trip.weakSpans ?? []
   const [whole] = trip.segments
-  if (trip.state === 'confirmed' || trip.segments.length !== 1 || spans.length === 0) return trip
+  if (trip.state === 'confirmed' || trip.segmentsBy === 'user' || trip.segments.length !== 1 || spans.length === 0) return trip
   // 区間の中にかかる所だけ（はみ出た分は、区間の端で切る）
   const inside = spans
     .filter((s) => s.endMs > whole.startMs && s.startMs < whole.endMs)
@@ -392,7 +394,7 @@ export function splitAtSpans(trip: RegisteredTrip): RegisteredTrip {
  */
 export function inferSegments(trip: RegisteredTrip, rail: RailIndex): RegisteredTrip {
   const [whole] = trip.segments
-  if (trip.state === 'confirmed' || trip.segments.length !== 1 || whole.modeBy === 'user') return withTransferMarks(splitAtSpans(trip), rail)
+  if (trip.state === 'confirmed' || trip.segmentsBy === 'user' || trip.segments.length !== 1 || whole.modeBy === 'user') return withTransferMarks(splitAtSpans(trip), rail)
   const spans = trip.weakSpans ?? tripWeakSpans(trip)
   const pieces = inferModes(trip.fixes, spans, trip.pressure ?? [], rail)
   if (pieces.length === 0) return splitAtSpans(trip)
@@ -490,4 +492,65 @@ export function setSegmentMode(trip: RegisteredTrip, index: number, mode: Transp
   if (!trip.segments[index]) return trip
   const segments = trip.segments.map((s, i) => (i === index ? { ...s, mode, modeBy: 'user' as const } : s))
   return { ...trip, segments }
+}
+
+/**
+ * 本人が、区間を好きな時刻で 2つに分ける（#188）。
+ * ```
+ * 分ける前： [──── 🚶 17:44〜18:10 ────]
+ * 分けたあと：[🚶 17:44〜17:52][🚶 17:52〜18:10]（手段は、どちらも元のまま。あとで選び直す）
+ * ```
+ * - atMs は、区間の中（始まりと終わりを除く）でなければ、何もしない
+ * - 長さ：元の長さを、点を結んだ長さの比で分ける（足すと元の長さになる）。点がなければ時間の比で分ける
+ * - 手段は変えないので、modeBy は元のまま。かわりに移動に segmentsBy: 'user' を付け、分け方を推測し直さないようにする
+ */
+export function splitSegment(trip: RegisteredTrip, index: number, atMs: number): RegisteredTrip {
+  const s = trip.segments[index]
+  if (!s || atMs <= s.startMs || atMs >= s.endMs) return trip
+  const firstShare = splitShare(trip.fixes, s, atMs)
+  const { markAt, ...rest } = s
+  const first: RouteSegment = { ...rest, endMs: atMs, distanceM: s.distanceM * firstShare }
+  const second: RouteSegment = { ...rest, startMs: atMs, distanceM: s.distanceM * (1 - firstShare) }
+  // 乗り換えの印は、前の区間にだけ残す（同じ所に印が 2つ描かれないように）
+  if (markAt) first.markAt = markAt
+  // toSpliced は、元の配列を変えずに、index の 1つを 2つに置き換えた新しい配列を返す（Ruby の dup してから [index, 1] = [...]）
+  return { ...trip, segmentsBy: 'user', segments: trip.segments.toSpliced(index, 1, first, second) }
+}
+
+/** 区間の長さのうち、atMs より前の割合（0〜1） */
+function splitShare(fixes: readonly RouteFix[], s: RouteSegment, atMs: number): number {
+  const inside = fixes.filter((f) => f.tMs >= s.startMs && f.tMs <= s.endMs)
+  const before = pathDistanceM(inside.filter((f) => f.tMs <= atMs))
+  const after = pathDistanceM(inside.filter((f) => f.tMs >= atMs))
+  // 点が分かれ目をまたぐ所（前の最後の点と、後の最初の点の間）は、時間の比で前後に分ける
+  const a = inside.findLast((f) => f.tMs <= atMs)
+  const b = inside.find((f) => f.tMs > atMs)
+  const crossM = a && b ? distanceM(a, b) : 0
+  const crossShare = a && b ? (atMs - a.tMs) / (b.tMs - a.tMs) : 0
+  const total = before + after + crossM
+  if (total === 0) return (atMs - s.startMs) / (s.endMs - s.startMs)
+  return (before + crossM * crossShare) / total
+}
+
+/**
+ * 本人が、区間を次の区間とつなげる（#188）。手段は前の区間のもの（modeBy も）にする。あとで選び直す。
+ * 移動に segmentsBy: 'user' を付ける。区間が 1つに戻っても、推測し直して分け直さないため（inferSegments・splitAtSpans）
+ */
+export function joinSegments(trip: RegisteredTrip, index: number): RegisteredTrip {
+  const a = trip.segments[index]
+  const b = trip.segments[index + 1]
+  if (!a || !b) return trip
+  const { markAt: _a, ...rest } = a
+  const joined: RouteSegment = { ...rest, endMs: b.endMs, distanceM: a.distanceM + b.distanceM }
+  // 乗り換えのままなら、どちらかの印を残す
+  const markAt = a.markAt ?? b.markAt
+  if (joined.mode === 'transfer' && markAt) joined.markAt = markAt
+  return { ...trip, segmentsBy: 'user', segments: trip.segments.toSpliced(index, 2, joined) }
+}
+
+/** その時刻にいちばん近い点（分ける時刻を、地図に点で見せるため）。点がなければ null */
+export function fixNear(fixes: readonly RouteFix[], tMs: number): RouteFix | null {
+  let best: RouteFix | null = null
+  for (const f of fixes) if (!best || Math.abs(f.tMs - tMs) < Math.abs(best.tMs - tMs)) best = f
+  return best
 }

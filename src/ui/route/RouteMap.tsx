@@ -42,6 +42,8 @@ export function RouteMap({ drawing, places, pending, onLongPress, reports }: Pro
   // 線と印をまとめる層。描き直すときは、この層だけを空にする
   const overlayRef = useRef<L.LayerGroup | null>(null)
   const longPressRef = useRef(onLongPress)
+  // 最後に位置を合わせた線（なければ場所）。同じなら、描き直しても位置を合わせない
+  const fittedRef = useRef<unknown>(null)
   const [missing, setMissing] = useState(false)
 
   // 最新の onLongPress を覚えておく（地図を作り直さずに、押したときの処理だけ替える）
@@ -104,10 +106,12 @@ export function RouteMap({ drawing, places, pending, onLongPress, reports }: Pro
       for (const mark of drawing?.marks ?? []) {
         L.circleMarker(toLatLng(mark), { radius: 7, color: '#1f6fb2', weight: 3, fillColor: '#ffffff', fillOpacity: 1 }).bindTooltip('🔁 乗り換え').addTo(overlay)
       }
-      map.fitBounds(L.featureGroup(lines).getBounds(), { padding: [24, 24] })
-    } else if (places[0]) {
+      // 線か場所が変わったときだけ、位置を合わせる（分ける時刻の点を動かすたびに、拡大が戻らないように。#188）
+      if (fittedRef.current !== drawing) map.fitBounds(L.featureGroup(lines).getBounds(), { padding: [24, 24] })
+    } else if (places[0] && fittedRef.current !== places) {
       map.setView(toLatLng(places[0]), 15)
     }
+    fittedRef.current = drawing ?? places
   }, [drawing, places, pending, reports])
 
   return (

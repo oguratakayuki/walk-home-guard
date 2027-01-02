@@ -51,7 +51,7 @@ export function importTripFile(text: string, existingIds: readonly string[]): Re
   const fixes = Array.isArray(t.fixes) ? t.fixes.filter((f) => typeof f?.tMs === 'number' && typeof f.latitude === 'number' && typeof f.longitude === 'number') : []
   if (fixes.length < 2) throw new Error('位置の点が 2つ未満です')
   // 区間を 1つに戻し、地下の区間も求め直す（地下鉄の推測・手段の推測は、開いたときに動く）
-  const { weakSpans: _old, ...rest } = t as RegisteredTrip
+  const { weakSpans: _old, segmentsBy: _by, ...rest } = t as RegisteredTrip
   const finished = finishTrip({ ...rest, fixes, state: 'recording', segments: [] })
   if (finished === null) throw new Error('ほとんど動いていない移動です')
   return { ...finished, id: freshId(`${t.id}-import`, existingIds) }

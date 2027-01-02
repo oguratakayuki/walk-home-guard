@@ -19,7 +19,9 @@ import {
   arrivedAt,
   confirmTrip,
   finishTrip,
+  fixNear,
   inferSegments,
+  joinSegments,
   newTrip,
   pathDistanceM,
   placeAt,
@@ -31,6 +33,7 @@ import {
   shouldKeep,
   simplifyLatLon,
   splitAtSpans,
+  splitSegment,
   trimStationaryTail,
   tripDrawing,
   tripPath,
@@ -393,5 +396,114 @@ describe('inferSegments：区間に分け、手段を推測して、移動に当
     assert.equal(inferSegments(edited, index), edited)
     const confirmed = confirmTrip(edited)
     assert.equal(inferSegments(confirmed, index), confirmed)
+  })
+})
+
+describe('区間を好きな時刻で分ける・つなげる（#188）', () => {
+  /**
+   * 何を：本人が、タイムラインの区間を時刻で 2つに分けることと、となりの区間とつなげること。
+   * 何のために：推測が間違ったとき、「何時から何時まではバス」と直せるようにする（PM 2026-12-30）。
+   * 何を担保するか：
+   *   - 分けても・つなげても、長さの合計が変わらない（地図の線の長さと合ったまま）
+   *   - 分けた区間・つなげた区間を、推測し直して上書きしない（区間が 1つに戻っても）
+   *   - 分けたあと、区間ごとに手段を選べる
+   * 登録は #187 と同じ subwayTrip。完了の条件の「徒歩・地下鉄・徒歩に直せる」を、推測の結果から手で直して確かめる
+   */
+  const net = buildRailNetwork(RAIL)
+  const index = buildRailIndex(RAIL)
+  const total = (t: RegisteredTrip) => t.segments.reduce((m, s) => m + s.distanceM, 0)
+  const shown = () => inferSegments(withSubwayGuesses(subwayTrip(1.5), net), index)
+
+  it('分ける：時刻で 2つにし、長さは点を結んだ長さの比で分ける（合計は変わらない）', () => {
+    const trip = shown()
+    const walk = trip.segments[0]
+    const atMs = (walk.startMs + walk.endMs) / 2
+    const split = splitSegment(trip, 0, atMs)
+    assert.equal(split.segments.length, trip.segments.length + 1)
+    assert.deepEqual(
+      split.segments.slice(0, 2).map((s) => [s.startMs, s.endMs, s.mode]),
+      [
+        [walk.startMs, atMs, 'walk'],
+        [atMs, walk.endMs, 'walk'],
+      ],
+    )
+    assert.ok(Math.abs(total(split) - total(trip)) < 1e-6)
+    // 同じ速さで歩いている区間なので、時間のまん中で分ければ、長さもほぼ半分ずつ
+    assert.ok(Math.abs(split.segments[0].distanceM - walk.distanceM / 2) < walk.distanceM * 0.1, `${split.segments[0].distanceM} / ${walk.distanceM}`)
+    assert.equal(split.segmentsBy, 'user')
+  })
+
+  it('分ける：区間の端や外の時刻、ない区間では、何もしない', () => {
+    const trip = shown()
+    const s = trip.segments[0]
+    assert.equal(splitSegment(trip, 0, s.startMs), trip)
+    assert.equal(splitSegment(trip, 0, s.endMs), trip)
+    assert.equal(splitSegment(trip, 0, s.endMs + 1000), trip)
+    assert.equal(splitSegment(trip, 9, s.startMs + 1000), trip)
+  })
+
+  it('分ける：時刻の付いた点がない（確かめたあとの）区間は、時間の比で長さを分ける', () => {
+    const confirmed = confirmTrip(shown())
+    const s = confirmed.segments[0]
+    const atMs = s.startMs + (s.endMs - s.startMs) / 4
+    const split = splitSegment(confirmed, 0, atMs)
+    assert.ok(Math.abs(split.segments[0].distanceM - s.distanceM / 4) < 1e-6)
+  })
+
+  it('つなげる：2つを 1つにし、長さを足す。手段は前の区間のもの', () => {
+    const trip = shown()
+    const joined = joinSegments(trip, 1)
+    assert.deepEqual(
+      joined.segments.map((s) => s.mode),
+      ['walk', 'subway'],
+    )
+    assert.equal(joined.segments[1].endMs, trip.segments[2].endMs)
+    assert.ok(Math.abs(total(joined) - total(trip)) < 1e-6)
+    // 最後の区間には、次の区間がない
+    assert.equal(joinSegments(trip, trip.segments.length - 1), trip)
+  })
+
+  it('直した分け方は、推測し直さない：分けた移動も、つなげて 1つに戻した移動も、そのまま', () => {
+    const trip = shown()
+    const split = splitSegment(trip, 0, (trip.segments[0].startMs + trip.segments[0].endMs) / 2)
+    assert.equal(inferSegments(split, index), split)
+    // 全部つなげて 1つに戻す。推測のままの 1区間でも、地下の区間で分け直したり、推測し直したりしない
+    const one = joinSegments(joinSegments(trip, 0), 0)
+    assert.equal(one.segments.length, 1)
+    assert.equal(one.segments[0].modeBy, 'inferred')
+    assert.equal(inferSegments(one, index), one)
+    assert.equal(splitAtSpans(one), one)
+  })
+
+  it('推測を、徒歩・地下鉄・徒歩に手で直せる（分ける → 手段を選ぶ → つなげる）', () => {
+    // 最後の徒歩の区間の途中から、バスに乗ったことにする。そのあと、やはり徒歩だったと直す
+    const trip = shown()
+    const last = trip.segments[2]
+    const bus = setSegmentMode(splitSegment(trip, 2, (last.startMs + last.endMs) / 2), 3, 'bus')
+    assert.deepEqual(
+      bus.segments.map((s) => [s.mode, s.modeBy]),
+      [
+        ['walk', 'inferred'],
+        ['subway', 'inferred'],
+        ['walk', 'inferred'],
+        ['bus', 'user'],
+      ],
+    )
+    const fixed = joinSegments(bus, 2)
+    assert.deepEqual(
+      fixed.segments.map((s) => s.mode),
+      ['walk', 'subway', 'walk'],
+    )
+    assert.deepEqual(
+      fixed.segments.map((s) => [s.startMs, s.endMs]),
+      trip.segments.map((s) => [s.startMs, s.endMs]),
+    )
+  })
+
+  it('fixNear：その時刻にいちばん近い点（分ける時刻の点を、地図に出すため）。点がなければ null', () => {
+    const fixes = [fix(0, 0), fix(10, 10), fix(20, 20)]
+    assert.equal(fixNear(fixes, 12_000), fixes[1])
+    assert.equal(fixNear(fixes, 16_000), fixes[2])
+    assert.equal(fixNear([], 0), null)
   })
 })

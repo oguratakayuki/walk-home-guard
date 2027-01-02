@@ -63,6 +63,11 @@ describe('importTripFile：書き出した JSON を、確かめる前の移動�
     assert.ok(Math.abs(imported.segments[0].distanceM - (imported.fixes.length - 1) * 15) < 1)
   })
 
+  it('区間を分けた・つなげた印（segmentsBy、#188）も消す。読み込んだあと、推測し直せるように', () => {
+    const imported = importTripFile(file({ ...edited, segmentsBy: 'user' }), [])
+    assert.equal(imported.segmentsBy, undefined)
+  })
+
   it('id は、端末の移動と重ならない', () => {
     assert.equal(importTripFile(file(edited), ['trip-1']).id, 'trip-1-import')
     assert.equal(importTripFile(file(edited), ['trip-1', 'trip-1-import']).id, 'trip-1-import-2')

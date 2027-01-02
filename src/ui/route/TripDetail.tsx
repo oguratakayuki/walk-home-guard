@@ -10,7 +10,8 @@
  * - 移動手段を押すと、選び直せる（直した区間は「直した」と出し、推測し直しても変えない）
  * - 「確かめた」を押すと、生の点を消して、間引いた線と区間だけを残す（confirmTrip）
  * - 区間に分け、手段を推測する（#176、inferSegments）。区間ごとに移動手段を選べる（#196）。
- *   本人が直した移動と、路線のデータを読めないときは、地下の区間の前後で分けるだけ（splitAtSpans）。好きな時刻で分けるのは #188
+ *   本人が直した移動と、路線のデータを読めないときは、地下の区間の前後で分けるだけ（splitAtSpans）
+ * - 区間を好きな時刻で 2つに分ける・次の区間とつなげる（#188）。分ける時刻はつまみで選び、その時刻にいた所を地図に点で出す
  * - 「書き出す（開発用）」で、生の点・気圧・衛星を JSON にして共有シートで出す（#185）
  * - 地下・電波の弱い区間（#186）は、地図で点線にし、タイムラインに「地下（推測）」などと出す
  * - 地下鉄に乗ったと推測した区間（#187）は、線路に沿った青い線にし、路線と乗った駅・降りた駅を出す。
@@ -18,7 +19,19 @@
  */
 import { useEffect, useMemo, useState } from 'react'
 import type { Place, RegisteredTrip, TransportMode } from '../../core/commuteRoute.ts'
-import { inferSegments, placeNear, splitAtSpans, tripDrawing, tripPath, tripWeakSpans, withSubwayGuesses } from '../../core/commuteRoute.ts'
+import {
+  fixNear,
+  inferSegments,
+  joinSegments,
+  placeNear,
+  setSegmentMode,
+  splitAtSpans,
+  splitSegment,
+  tripDrawing,
+  tripPath,
+  tripWeakSpans,
+  withSubwayGuesses,
+} from '../../core/commuteRoute.ts'
 import type { WeakSpan } from '../../core/underground.ts'
 import { DIRECTION_TEXT, clockText, distanceText, durationText, MODE_TEXT, timeText } from './routeText.ts'
 import { LazyRouteMap as RouteMap } from './LazyRouteMap.tsx'
@@ -30,8 +43,8 @@ interface Props {
   trip: RegisteredTrip
   places: readonly Place[]
   busy: boolean
-  /** 移動手段を直す。区間に分けた移動を渡す（分けた形も一緒に残すため、#196） */
-  onMode: (shown: RegisteredTrip, index: number, mode: TransportMode) => void
+  /** 直した移動を残す（手段を直す・区間を分ける・つなげる）。見せている移動から作るので、推測した分け方も一緒に残る（#196・#188） */
+  onEdit: (next: RegisteredTrip) => void
   /** 確かめる。地下鉄の推測を足した移動を渡す（推測も一緒に残すため） */
   onConfirm: (shown: RegisteredTrip) => void
   onDelete: () => void
@@ -41,7 +54,9 @@ interface Props {
 // Object.keys の結果は string[] になるので、as で移動手段の型に戻す
 const MODES = Object.keys(MODE_TEXT) as TransportMode[]
 
-export function TripDetail({ trip: saved, places, busy, onMode, onConfirm, onDelete, onClose }: Props) {
+const MINUTE_MS = 60_000
+
+export function TripDetail({ trip: saved, places, busy, onEdit, onConfirm, onDelete, onClose }: Props) {
   // 路線のデータ（#187）。読めるまでは null で、その間は地下の区間を点線で描く
   const [rail, setRail] = useState<Rail | null>(null)
   const [railError, setRailError] = useState('')
@@ -71,6 +86,15 @@ export function TripDetail({ trip: saved, places, busy, onMode, onConfirm, onDel
   const first = trip.segments[0]
   const last = trip.segments.at(-1)
   const [exportMessage, setExportMessage] = useState('')
+  // 分けている途中の区間と、つまみで選んだ時刻（#188）。null なら分けていない
+  const [splitting, setSplitting] = useState<{ index: number; atMs: number } | null>(null)
+  // 分ける時刻にいた所（地図の赤い点）。確かめたあとは時刻の付いた点がないので、出さない
+  const splitPoint = splitting ? fixNear(trip.fixes, splitting.atMs) : null
+  const editable = !busy && railSettled
+  const edit = (next: RegisteredTrip) => {
+    setSplitting(null)
+    onEdit(next)
+  }
 
   const exportTrip = () => {
     setExportMessage('…')
@@ -85,7 +109,7 @@ export function TripDetail({ trip: saved, places, busy, onMode, onConfirm, onDel
       <h3>
         {clockText(trip.startedAtMs)} の{DIRECTION_TEXT[trip.direction]}
       </h3>
-      <RouteMap drawing={drawing} places={places} />
+      <RouteMap drawing={drawing} places={places} pending={splitPoint} />
       <ol className="timeline">
         <li className="timeline-place">
           ● {from?.name ?? '出発'} {first && timeText(first.startMs)}
@@ -99,8 +123,8 @@ export function TripDetail({ trip: saved, places, busy, onMode, onConfirm, onDel
               {span ? '┆ ' : '│ '}
               <select
                 value={segment.mode}
-                disabled={busy || !railSettled}
-                onChange={(e) => onMode(trip, i, e.target.value as TransportMode)}
+                disabled={!editable}
+                onChange={(e) => edit(setSegmentMode(trip, i, e.target.value as TransportMode))}
                 aria-label={`移動手段（${timeText(segment.startMs)}〜${timeText(segment.endMs)}）`}
               >
                 {MODES.map((mode) => (
@@ -115,6 +139,28 @@ export function TripDetail({ trip: saved, places, busy, onMode, onConfirm, onDel
                 {distanceText(segment.distanceM)}（{segment.modeBy === 'user' ? '直した' : '推測'}）
               </span>
               {span && <div className="note">{spanText(span)}</div>}
+              {splitting?.index === i ? (
+                <SplitPicker
+                  startMs={segment.startMs}
+                  endMs={segment.endMs}
+                  atMs={splitting.atMs}
+                  hasPoint={splitPoint !== null}
+                  onChange={(atMs) => setSplitting({ index: i, atMs })}
+                  onSplit={() => edit(splitSegment(trip, i, splitting.atMs))}
+                  onCancel={() => setSplitting(null)}
+                />
+              ) : (
+                <div className="segment-edit">
+                  <button type="button" disabled={!editable || splitTimes(segment.startMs, segment.endMs) === null} onClick={() => setSplitting({ index: i, atMs: middleMinute(segment.startMs, segment.endMs) })}>
+                    分ける
+                  </button>
+                  {i < trip.segments.length - 1 && (
+                    <button type="button" disabled={!editable} onClick={() => edit(joinSegments(trip, i))}>
+                      次とつなげる
+                    </button>
+                  )}
+                </div>
+              )}
             </li>
           )
         })}
@@ -161,6 +207,65 @@ export function TripDetail({ trip: saved, places, busy, onMode, onConfirm, onDel
       <p className="note">
         生の点 {rawCount}個・気圧 {trip.pressure?.length ?? 0}回・衛星 {trip.gnss?.length ?? 0}回{exportMessage && `／${exportMessage}`}
       </p>
+    </div>
+  )
+}
+
+/**
+ * 分けられる時刻の範囲（分の区切り）。区間の始まりより後で、終わりより前の、ちょうど何分の時刻だけにする
+ * （画面の時刻は何時何分までなので、秒で分けると、同じ時刻の区間が 2つ並んで見えるため）。分けられなければ null
+ */
+function splitTimes(startMs: number, endMs: number): { min: number; max: number } | null {
+  const min = Math.floor(startMs / MINUTE_MS) * MINUTE_MS + MINUTE_MS
+  const max = Math.ceil(endMs / MINUTE_MS) * MINUTE_MS - MINUTE_MS
+  return min <= max ? { min, max } : null
+}
+
+/** つまみの初めの位置：区間のまん中に近い、ちょうど何分の時刻 */
+function middleMinute(startMs: number, endMs: number): number {
+  const range = splitTimes(startMs, endMs)
+  if (!range) return startMs
+  const mid = Math.round((startMs + endMs) / 2 / MINUTE_MS) * MINUTE_MS
+  return Math.min(range.max, Math.max(range.min, mid))
+}
+
+interface SplitPickerProps {
+  startMs: number
+  endMs: number
+  atMs: number
+  hasPoint: boolean
+  onChange: (atMs: number) => void
+  onSplit: () => void
+  onCancel: () => void
+}
+
+/** 分ける時刻を、1分きざみのつまみで選ぶ（#188） */
+function SplitPicker({ startMs, endMs, atMs, hasPoint, onChange, onSplit, onCancel }: SplitPickerProps) {
+  const range = splitTimes(startMs, endMs)
+  if (!range) return null
+  return (
+    <div className="segment-split">
+      <input
+        type="range"
+        min={range.min}
+        max={range.max}
+        step={MINUTE_MS}
+        value={atMs}
+        onChange={(e) => onChange(Number(e.target.value))}
+        aria-label="分ける時刻"
+      />
+      <div className="note">
+        {timeText(startMs)}〜{timeText(atMs)} と {timeText(atMs)}〜{timeText(endMs)} に分けます
+        {hasPoint && '（その時刻にいた所を、地図に赤い点で出しています）'}
+      </div>
+      <div className="segment-edit">
+        <button type="button" onClick={onSplit}>
+          ここで分ける
+        </button>
+        <button type="button" onClick={onCancel}>
+          やめる
+        </button>
+      </div>
     </div>
   )
 }

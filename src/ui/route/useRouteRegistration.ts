@@ -11,8 +11,6 @@ import {
   type Place,
   placeAt,
   type RegisteredTrip,
-  setSegmentMode,
-  type TransportMode,
 } from '../../core/commuteRoute.ts'
 import { currentPosition, RouteRecorder, type RouteRecorderState } from '../../sensors/RouteRecorder.ts'
 import { importTripFile } from './tripExport.ts'
@@ -108,9 +106,8 @@ export function useRouteRegistration() {
       await reload()
     })
 
-  /** タイムラインで、区間の移動手段を直す（#177） */
-  const setMode = (trip: RegisteredTrip, index: number, mode: TransportMode) =>
-    run(async () => (await saveTrip(setSegmentMode(trip, index, mode)), await reload()))
+  /** タイムラインで直した移動を残す（手段を直す #177・区間を分ける・つなげる #188）。直し方は TripDetail が core の関数で作る */
+  const saveEdited = (trip: RegisteredTrip) => run(async () => (await saveTrip(trip), await reload()))
 
   /** 「確かめた」：生の点を消して、線と区間だけを残す（ADR-011 の 2） */
   const confirm = (trip: RegisteredTrip) => run(async () => (await saveTrip(confirmTrip(trip)), await reload()))
@@ -140,7 +137,7 @@ export function useRouteRegistration() {
     cancel,
     setPlaceHere,
     setPlaceAtPoint,
-    setMode,
+    saveEdited,
     confirm,
     importTrip,
     removePlace,
