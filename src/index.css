@@ -416,30 +416,117 @@ button:disabled {
   border-radius: 8px;
 }
 
+/* タイムライン（#177）。出発・区間・勤め先を、横の線で区切った項目にする（#206、案 C） */
 .timeline {
   list-style: none;
   padding-left: 0;
+  margin: 12px 0;
+}
+
+.timeline-item {
+  display: flex;
+  gap: 12px;
+}
+
+/* 左の縦の線。区間の高さいっぱいに伸ばす */
+.timeline-rail {
+  flex: none;
+  width: 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.rail::before {
+  content: '';
+  flex-grow: 1;
   border-left: 3px solid #c0392b;
-  margin-left: 8px;
 }
 
-.timeline li {
-  padding: 6px 0 6px 12px;
+/* 地図と同じ：地下鉄は青、地下・電波の弱い区間は点線、乗り換えは灰色の点線 */
+.rail-subway::before {
+  border-left-color: #1f6fb2;
 }
 
-.timeline-place {
+.rail-weak::before {
+  border-left-style: dashed;
+}
+
+.rail-transfer::before {
+  border-left: 3px dotted #7d8fa3;
+}
+
+/* 出発・勤め先の丸。出発は丸の下に、勤め先は丸の上に、線を少し伸ばす */
+.timeline-node {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #e8edf3;
+  border: 3px solid #1f3a5f;
+  box-sizing: border-box;
+}
+
+.timeline-start .timeline-rail {
+  padding-top: 16px;
+}
+
+.timeline-start .timeline-rail::after,
+.timeline-end .timeline-rail::before {
+  content: '';
+  border-left: 3px solid #c0392b;
+}
+
+.timeline-start .timeline-rail::after {
+  flex-grow: 1;
+}
+
+.timeline-end .timeline-rail::before {
+  height: 16px;
+}
+
+.timeline-body {
+  flex: 1;
+  min-width: 0;
+  padding: 12px 0;
+  border-bottom: 1px solid #34495f;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.timeline-item:last-child .timeline-body {
+  border-bottom: none;
+}
+
+.timeline-place .timeline-body {
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+.timeline-place strong {
+  font-size: 1.1rem;
+}
+
+.timeline-time {
   font-weight: bold;
+}
+
+.timeline-body select {
+  width: 100%;
+  min-height: 44px;
 }
 
 /* 区間を分ける・つなげる（#188） */
 .segment-edit {
   display: flex;
   gap: 8px;
-  margin-top: 4px;
+  justify-content: flex-end;
 }
 
 .segment-edit button {
-  padding: 4px 10px;
+  min-height: 44px;
+  padding: 0 14px;
   font-size: 0.9em;
 }
 

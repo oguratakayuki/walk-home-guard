@@ -1,11 +1,16 @@
 /**
  * 登録した移動 1回を、タイムラインの形で見せ、本人が直して確かめる画面（#177、ADR-011 の 2・3）。
  *
- * 上に地図（線と家・勤め先）、下に縦の帯：
+ * 上に地図（線と家・勤め先）、下に縦の帯。出発・区間・勤め先を、横の線で区切った項目にする（#206）：
  * ```
- * ● 家 8:10
- * │ 🚶 徒歩 ▼   8:10〜8:35・25分・1.7km（推測 ／ 直した）
- * ● 勤め先 8:35
+ * ●  家                         8:10
+ * ├──────────────────────────────────
+ * │  8:10〜8:35
+ * │  [🚶 徒歩 ▼]
+ * │  25分・1.7km（推測 ／ 直した）
+ * │                [分ける][次とつなげる]
+ * ├──────────────────────────────────
+ * ●  勤め先                     8:35
  * ```
  * - 移動手段を押すと、選び直せる（直した区間は「直した」と出し、推測し直しても変えない）
  * - 「確かめた」を押すと、生の点を消して、間引いた線と区間だけを残す（confirmTrip）
@@ -110,70 +115,88 @@ export function TripDetail({ trip: saved, places, busy, onEdit, onConfirm, onDel
         {clockText(trip.startedAtMs)} の{DIRECTION_TEXT[trip.direction]}
       </h3>
       <RouteMap drawing={drawing} places={places} pending={splitPoint} />
+      {/* 出発・区間・勤め先を、横の線で区切った項目にする。左の縦の線は、地図の線と同じ色と形（#206、案 C） */}
       <ol className="timeline">
-        <li className="timeline-place">
-          ● {from?.name ?? '出発'} {first && timeText(first.startMs)}
+        <li className="timeline-item timeline-place timeline-start">
+          <span className="timeline-rail">
+            <span className="timeline-node" />
+          </span>
+          <div className="timeline-body">
+            <strong>{from?.name ?? '出発'}</strong>
+            <span>{first && timeText(first.startMs)}</span>
+          </div>
         </li>
         {trip.segments.map((segment, i) => {
           // この区間が、地下・電波の弱い区間そのものなら、その中身も出す
           // 地下鉄の区間は、地下の区間と同じ時刻に始まる（終わりは、気圧が戻った時刻で切る、#176）
           const span = spans.find((s) => s.startMs === segment.startMs && (s.endMs === segment.endMs || segment.mode === 'subway'))
+          const time = `${timeText(segment.startMs)}〜${timeText(segment.endMs)}`
           return (
-            <li key={segment.startMs} className="timeline-segment">
-              {span ? '┆ ' : '│ '}
-              <select
-                value={segment.mode}
-                disabled={!editable}
-                onChange={(e) => edit(setSegmentMode(trip, i, e.target.value as TransportMode))}
-                aria-label={`移動手段（${timeText(segment.startMs)}〜${timeText(segment.endMs)}）`}
-              >
-                {MODES.map((mode) => (
-                  <option key={mode} value={mode}>
-                    {MODE_TEXT[mode]}
-                  </option>
-                ))}
-              </select>
-              <span className="note">
-                {' '}
-                {timeText(segment.startMs)}〜{timeText(segment.endMs)}・{durationText(segment.endMs - segment.startMs)}・
-                {distanceText(segment.distanceM)}（{segment.modeBy === 'user' ? '直した' : '推測'}）
-              </span>
-              {span && <div className="note">{spanText(span)}</div>}
-              {splitting?.index === i ? (
-                <SplitPicker
-                  startMs={segment.startMs}
-                  endMs={segment.endMs}
-                  atMs={splitting.atMs}
-                  hasPoint={splitPoint !== null}
-                  onChange={(atMs) => setSplitting({ index: i, atMs })}
-                  onSplit={() => edit(splitSegment(trip, i, splitting.atMs))}
-                  onCancel={() => setSplitting(null)}
-                />
-              ) : (
-                <div className="segment-edit">
-                  <button type="button" disabled={!editable || splitTimes(segment.startMs, segment.endMs) === null} onClick={() => setSplitting({ index: i, atMs: middleMinute(segment.startMs, segment.endMs) })}>
-                    分ける
-                  </button>
-                  {i < trip.segments.length - 1 && (
-                    <button type="button" disabled={!editable} onClick={() => edit(joinSegments(trip, i))}>
-                      次とつなげる
-                    </button>
-                  )}
+            <li key={segment.startMs} className="timeline-item">
+              <span className={`timeline-rail rail rail-${railKind(segment.mode, span)}`} />
+              <div className="timeline-body">
+                <div className="timeline-time">{time}</div>
+                <select value={segment.mode} disabled={!editable} onChange={(e) => edit(setSegmentMode(trip, i, e.target.value as TransportMode))} aria-label={`移動手段（${time}）`}>
+                  {MODES.map((mode) => (
+                    <option key={mode} value={mode}>
+                      {MODE_TEXT[mode]}
+                    </option>
+                  ))}
+                </select>
+                <div className="note">
+                  {durationText(segment.endMs - segment.startMs)}・{distanceText(segment.distanceM)}（{segment.modeBy === 'user' ? '直した' : '推測'}）
                 </div>
-              )}
+                {span && <div className="note">{spanText(span)}</div>}
+                {splitting?.index === i ? (
+                  <SplitPicker
+                    startMs={segment.startMs}
+                    endMs={segment.endMs}
+                    atMs={splitting.atMs}
+                    hasPoint={splitPoint !== null}
+                    onChange={(atMs) => setSplitting({ index: i, atMs })}
+                    onSplit={() => edit(splitSegment(trip, i, splitting.atMs))}
+                    onCancel={() => setSplitting(null)}
+                  />
+                ) : (
+                  <div className="segment-edit">
+                    <button type="button" disabled={!editable || splitTimes(segment.startMs, segment.endMs) === null} onClick={() => setSplitting({ index: i, atMs: middleMinute(segment.startMs, segment.endMs) })}>
+                      分ける
+                    </button>
+                    {i < trip.segments.length - 1 && (
+                      <button type="button" disabled={!editable} onClick={() => edit(joinSegments(trip, i))}>
+                        次とつなげる
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
             </li>
           )
         })}
-        {/* 区間に分けていない移動（確かめたあとの、#196 より前の移動）は、地下の区間を別の行で出す */}
+        {/* 区間に分けていない移動（確かめたあとの、#196 より前の移動）は、地下の区間を別の項目で出す */}
         {spans
           .filter((span) => !trip.segments.some((s) => s.startMs === span.startMs && (s.endMs === span.endMs || s.mode === 'subway')))
           .map((span) => (
-            <li key={`span-${span.startMs}`} className="timeline-segment note">
-              ┆ {spanText(span)} {timeText(span.startMs)}〜{timeText(span.endMs)}・{durationText(span.endMs - span.startMs)}
+            <li key={`span-${span.startMs}`} className="timeline-item">
+              <span className={`timeline-rail rail rail-${span.subway ? 'subway' : 'weak'}`} />
+              <div className="timeline-body">
+                <div className="timeline-time">
+                  {timeText(span.startMs)}〜{timeText(span.endMs)}
+                </div>
+                <div className="note">
+                  {durationText(span.endMs - span.startMs)}・{spanText(span)}
+                </div>
+              </div>
             </li>
           ))}
-        <li className="timeline-place">
-          ● {to?.name ?? '到着'} {last && timeText(last.endMs)}
+        <li className="timeline-item timeline-place timeline-end">
+          <span className="timeline-rail">
+            <span className="timeline-node" />
+          </span>
+          <div className="timeline-body">
+            <strong>{to?.name ?? '到着'}</strong>
+            <span>{last && timeText(last.endMs)}</span>
+          </div>
         </li>
       </ol>
 
@@ -268,6 +291,16 @@ function SplitPicker({ startMs, endMs, atMs, hasPoint, onChange, onSplit, onCanc
       </div>
     </div>
   )
+}
+
+/**
+ * 左の縦の線の描き方（地図の線と同じ色と形、#206）。
+ * 乗り換えは灰色の点線（地図でも点を線に使わない）、地下鉄は青、地下・電波の弱い区間は点線、ほかは赤の実線
+ */
+function railKind(mode: TransportMode, span: WeakSpan | undefined): 'transfer' | 'subway' | 'weak' | 'solid' {
+  if (mode === 'transfer') return 'transfer'
+  if (mode === 'subway') return 'subway'
+  return span ? 'weak' : 'solid'
 }
 
 /** 地下・電波の弱い区間の中身（地図での描き方も添える） */
