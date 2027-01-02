@@ -6,6 +6,7 @@
  * 2. 登録していなければ：「行きの登録を始める」「帰りの登録を始める」
  * 3. 家・勤め先：「今いる所を家にする」など
  * 4. 登録した移動の一覧（1つずつ消す）・すべて消す
+ * 5. 記録を読み込む（開発用、#203）：書き出した JSON を、確かめる前の移動として足す
  *
  * 一覧の「開く」で、タイムラインと地図の画面（TripDetail.tsx、#177）を出す。場所は、地図の長押しでも置ける。
  * アプリが途中で止められた登録は「登録中」のまま一覧に残る。登録中のもの以外は、消せる。
@@ -120,6 +121,24 @@ export function RouteView({ onRecordingChange }: { onRecordingChange: (recording
         })}
       </ul>
 
+      {!recording && (
+        // label で input を包むと、label を押したときにファイルを選ぶ画面が出る（input は隠す）
+        <label className="file-button">
+          記録を読み込む（開発用）
+          <input
+            type="file"
+            accept="application/json,.json"
+            hidden
+            disabled={r.busy}
+            onChange={(e) => {
+              const file = e.target.files?.[0]
+              // 同じファイルをもう一度選べるよう、選んだものを空にする
+              e.target.value = ''
+              if (file) void file.text().then(r.importTrip)
+            }}
+          />
+        </label>
+      )}
       {!recording && (
         <button type="button" onClick={() => (setPlacing(!placing), setPending(null))}>
           {placing ? '地図を閉じる' : '地図で場所を置く'}

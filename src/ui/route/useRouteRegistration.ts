@@ -15,6 +15,7 @@ import {
   type TransportMode,
 } from '../../core/commuteRoute.ts'
 import { currentPosition, RouteRecorder, type RouteRecorderState } from '../../sensors/RouteRecorder.ts'
+import { importTripFile } from './tripExport.ts'
 import { deleteAllRoutes, deletePlace, deleteTrip, listPlaces, listTrips, savePlace, saveTrip } from '../../sensors/routeStore.ts'
 
 /** 本人が置ける場所（ADR-011 の 5。名前は本人が付ける形にするまで、この2つ） */
@@ -114,6 +115,15 @@ export function useRouteRegistration() {
   /** 「確かめた」：生の点を消して、線と区間だけを残す（ADR-011 の 2） */
   const confirm = (trip: RegisteredTrip) => run(async () => (await saveTrip(confirmTrip(trip)), await reload()))
 
+  /** 書き出した JSON を、確かめる前の移動として読み込む（#203、開発用） */
+  const importTrip = (text: string) =>
+    run(async () => {
+      const trip = importTripFile(text, trips.map((t) => t.id))
+      await saveTrip(trip)
+      setNotice('記録を読み込みました（確かめる前の移動として、一覧に足しました）')
+      await reload()
+    })
+
   const removePlace = (id: string) => run(async () => (await deletePlace(id), await reload()))
   const removeTrip = (id: string) => run(async () => (await deleteTrip(id), await reload()))
   const removeAll = () => run(async () => (await deleteAllRoutes(), await reload()))
@@ -132,6 +142,7 @@ export function useRouteRegistration() {
     setPlaceAtPoint,
     setMode,
     confirm,
+    importTrip,
     removePlace,
     removeTrip,
     removeAll,
