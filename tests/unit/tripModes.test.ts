@@ -221,6 +221,18 @@ describe('inferModes：地下鉄と乗り換え（#176 の決まり 1・5）', (
       assert.ok(transfer.distanceM < 250, `乗り換え ${transfer.distanceM}m（前後をまっすぐ結んだ長さ）`)
     })
 
+    it('印の位置がない乗り換えの区間（#198 より前に保存した・本人が直した）にも、開いたときに印を付ける', () => {
+      // 手段を直して保存した移動：区間は 3つのまま、推測し直さない
+      const saved: RegisteredTrip = {
+        ...inferred,
+        segments: inferred.segments.map(({ markAt: _drop, ...s }) => ({ ...s, modeBy: 'user' as const })),
+      }
+      assert.equal(tripDrawing(saved).marks?.length, 0)
+      const opened = inferSegments(saved, index)
+      assert.deepEqual(opened.segments.map((s) => s.mode), saved.segments.map((s) => s.mode))
+      assert.equal(tripDrawing(opened).marks?.length, 1)
+    })
+
     it('確かめたあとも、線に乗り換えの間の点はなく、印は残る', () => {
       const confirmed = confirmTrip(inferred)
       const drawn = tripDrawing(confirmed)

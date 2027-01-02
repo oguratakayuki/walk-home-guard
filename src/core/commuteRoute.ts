@@ -392,7 +392,7 @@ export function splitAtSpans(trip: RegisteredTrip): RegisteredTrip {
  */
 export function inferSegments(trip: RegisteredTrip, rail: RailIndex): RegisteredTrip {
   const [whole] = trip.segments
-  if (trip.state === 'confirmed' || trip.segments.length !== 1 || whole.modeBy === 'user') return splitAtSpans(trip)
+  if (trip.state === 'confirmed' || trip.segments.length !== 1 || whole.modeBy === 'user') return withTransferMarks(splitAtSpans(trip), rail)
   const spans = trip.weakSpans ?? tripWeakSpans(trip)
   const pieces = inferModes(trip.fixes, spans, trip.pressure ?? [], rail)
   if (pieces.length === 0) return splitAtSpans(trip)
@@ -407,11 +407,25 @@ export function inferSegments(trip: RegisteredTrip, rail: RailIndex): Registered
       modeBy: 'inferred',
       distanceM: legs.reduce((m, leg) => m + leg.m * overlap(leg, p), 0),
     }
-    if (p.mode !== 'transfer') return segment
-    const markAt = stationMark(rail, transferPoints(trip.fixes, p), MODE_DEFAULTS.transferRadiusM)
-    return markAt ? { ...segment, markAt } : segment
+    return p.mode === 'transfer' ? withMark(segment, trip.fixes, rail) : segment
   })
   return { ...trip, weakSpans: spans, segments }
+}
+
+/** 乗り換えの区間に、印の位置を足す */
+function withMark(segment: RouteSegment, fixes: readonly RouteFix[], rail: RailIndex): RouteSegment {
+  const markAt = stationMark(rail, transferPoints(fixes, segment), MODE_DEFAULTS.transferRadiusM)
+  return markAt ? { ...segment, markAt } : segment
+}
+
+/**
+ * 印の位置がない乗り換えの区間に、印の位置を足す（確かめる前の移動だけ。点が残っているため）。
+ * #198 より前に区間を保存した移動（手段を直した移動）と、本人が「乗り換え」に直した区間のため
+ */
+function withTransferMarks(trip: RegisteredTrip, rail: RailIndex): RegisteredTrip {
+  if (trip.state === 'confirmed' || !trip.segments.some((s) => s.mode === 'transfer' && !s.markAt)) return trip
+  const segments = trip.segments.map((s) => (s.mode === 'transfer' && !s.markAt ? withMark(s, trip.fixes, rail) : s))
+  return { ...trip, segments }
 }
 
 /** 乗り換えの印を決める点：区間の中の点。なければ（地下から出てすぐ乗り換えたなど）、区間の前後の点 */
